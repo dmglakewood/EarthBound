@@ -9,7 +9,7 @@ import server
 
 class NewspaperTests(unittest.TestCase):
     def test_every_completed_year_gets_an_evidence_based_edition(self):
-        game = engine.new_game({"mode": "demo", "research_enabled": False})
+        game = engine.new_game({"simulation_version": 1, "mode": "demo", "research_enabled": False})
         with patch("engine.ask") as ask:
             for _ in range(3):
                 game = engine.advance(game, {})
@@ -23,7 +23,7 @@ class NewspaperTests(unittest.TestCase):
             self.assertTrue(all(e["year"] == event["year"] for e in game["events"] if e["id"] in ids))
 
     def test_private_material_and_other_years_are_excluded(self):
-        game = engine.new_game({"mode": "demo"})
+        game = engine.new_game({"simulation_version": 1, "mode": "demo"})
         engine.record(game, "diary", "Private", "PRIVATE_DIARY")
         engine.record(game, "world", "Hidden", "OBSERVER_SECRET", observer=True)
         engine.record(game, "proposal", "Not executed", "UNEXECUTED_PLAN")
@@ -38,7 +38,7 @@ class NewspaperTests(unittest.TestCase):
         self.assertEqual(newspaper.build(game["events"], 2200)["stories"], [])
 
     def test_export_and_legacy_editions_escape_text(self):
-        game = engine.new_game({"mode": "demo"})
+        game = engine.new_game({"simulation_version": 1, "mode": "demo"})
         engine.record(game, "world", "<script>headline</script>", "A & B")
         summary = engine.record(game, "summary", "Review", "Ledger", {"world": {}, "changes": {}})
         rendered = newspaper.export_edition(summary, game["events"])

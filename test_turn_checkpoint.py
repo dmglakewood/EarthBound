@@ -13,7 +13,7 @@ from turn_checkpoint import TurnCheckpoint, CURRENT
 
 class TurnCheckpointTests(unittest.TestCase):
     def game(self, **options):
-        return engine.new_game({"mode": "demo", "research_enabled": False, **options})
+        return engine.new_game({"simulation_version": 1, "mode": "demo", "research_enabled": False, **options})
 
     def reload(self, game, connection, checkpoint):
         # Exercise JSON round-trip, including random.Random's tuple state.
@@ -180,7 +180,7 @@ class ServerCheckpointTests(unittest.TestCase):
         self.saves_patch = patch("server.SAVES", self.root / "saves")
         self.data_patch.start()
         self.saves_patch.start()
-        self.game = engine.new_game({"mode": "demo", "research_enabled": False})
+        self.game = engine.new_game({"simulation_version": 1, "mode": "demo", "research_enabled": False})
         server.STATE.update(game=self.game, busy=True, recovery=None, error=None, preview=None)
         server.save_game(self.game)
 

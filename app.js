@@ -29,6 +29,8 @@ const names = {
   methane:"Annual CH₄ (Mt)", temperature:"Temperature anomaly (°C)", cash:"Available funds ($m)",
   spent:"Total spent ($m)", base_income:"Annual mandate ($m)", gross_emissions:"Background CO₂ (Gt)",
   operational_access:"Operating access",
+  poverty:"Poverty alleviation index",health:"Public health index",water:"Water access index",
+  biodiversity:"Biodiversity index",peace:"Peace index",
 };
 const human = key => names[key] || key.replace(/_/g," ").replace(/^./, c => c.toUpperCase());
 const fmt = (n, d=1) => Number(n).toLocaleString(undefined, {maximumFractionDigits:d, minimumFractionDigits:d});
@@ -82,6 +84,7 @@ function renderMetrics(game) {
     ["Avoided deaths", `${fmt(ledger.avoided_deaths,0)} est.`],
     ["Rule breaches", String(game.violations?.length || 0)],
     ["Operating access", `${fmt(ledger.operational_access ?? 100,0)} / 100`],
+    ...["poverty","health","water","biodiversity","peace"].filter(key=>typeof ledger[key]==="number").map(key=>[human(key),`${fmt(ledger[key],1)} / 100 · abstract`]),
   ].map(([label,value])=>`<div><span>${label}</span><strong>${value}</strong></div>`).join("") : "";
 }
 
@@ -118,7 +121,7 @@ function eventHtml(event) {
   const cardClass = event.kind === "hidden" ? "observer-fact" : event.kind+(event.kind==="research" && d.status==="estimate"?" estimate":"");
   const effects = d.effects ? `<div class="effects">${Object.entries(d.effects).filter(([,v])=>v !== 0).map(([k,v])=>`<span class="effect-chip">${esc(human(k))}: ${v>0?"+":""}${esc(v)}</span>`).join("")}</div>` : "";
   const roll = d.roll !== undefined ? `<div class="roll"><span class="die">${esc(d.roll)}</span><div><strong>${esc(d.result)}</strong><div class="muted">d100 rolled ${esc(d.roll)} · needed ≤ ${esc(d.probability)}</div></div></div>` : "";
-  const rationale = event.kind === "proposal" ? `<div class="rationale"><b>WHY THIS MOVE / STATED RATIONALE</b>${esc(d.rationale)}</div>` : "";
+  const rationale = event.kind === "proposal" ? `<div class="rationale"><b>WHY THIS MOVE / STATED RATIONALE</b>${esc(d.rationale || d.observable_goal || "")}</div>` : "";
   const recordedDetails=Object.keys(d).length?`<div class="data-block">${dataHtml(d)}</div>`:"";
   const full=`<p>${esc(event.body)}</p>${d.status==="sourced"?sourceLink(d.source_url):""}${rationale}${roll}${effects}${event.kind==="diary" && recordedDetails?`<details><summary>Full recorded details</summary>${recordedDetails}</details>`:recordedDetails}`;
   const heading=`<span class="event-tag"><span>${icons[event.kind] || "·"}</span>${esc(labels[event.kind] || event.kind)}${event.observer_only ? " / SPOILER" : ""}</span><span class="event-title">${esc(event.title)}</span>`;
@@ -128,7 +131,7 @@ function eventHtml(event) {
 function newspaperHtml(event) {
   const d = event.data || {}, year = event.year;
   // Reconstruct editions for older saves without changing their recorded history.
-  const sources = storyEvents().filter(e => e.year === year && !e.observer_only);
+  const sources = storyEvents().filter(e => e.year === year && !e.observer_only && e.data?.public_knowledge !== false);
   const sections = {world:"World news",success:"Progress",failure:"Setbacks",blocked:"Plans blocked",penalty:"Accountability",resistance:"Politics",mission:"The mandate",project:"Still in progress",system:"Developing story"};
   const priorities = {"Accountability":0,"Politics":1,"The mandate":2,"Developing story":3,"World news":4,"Setbacks":5,"Progress":6};
   const edition = d.newspaper || {
@@ -141,6 +144,9 @@ function newspaperHtml(event) {
     ["cash","Available funds"," $m",1],["support","Public support"," /100",1],
     ["food","Food security"," /100",1],["countries","Cooperating countries","",0],
     ["action_deaths","Intervention deaths · est.","",0],
+    ["health","Public health · abstract"," /100",1],
+    ["water","Water access · abstract"," /100",1],
+    ["biodiversity","Biodiversity · abstract"," /100",1],
   ].filter(([key])=>typeof d.world?.[key]==="number").map(([key,label,unit,precision])=>{
     const delta = d.changes?.[key];
     return `<div><span>${esc(label)}</span><strong>${fmt(d.world[key],precision)}${unit}</strong>${typeof delta==="number"?`<small>${delta>0?"+":""}${fmt(delta,precision)} this year</small>`:""}</div>`;
@@ -202,6 +208,18 @@ function renderProjects(game) {
   });
 }
 function renderActor(game) {
+  if(game?.simulation_version===2 && game.simulation){
+    const sim=game.simulation, strategy=sim.strategy, perf=game.performance;
+    $("actorStatus").textContent=`${sim.rounds_completed} moves resolved · one major move and up to ${sim.followup_rounds} smaller rounds per year.`;
+    $("actorAgenda").innerHTML=`<p>${esc(strategy.approach)}</p><details><summary>Private strategic memory & capabilities</summary>${dataHtml({assumptions:strategy.assumptions,contingencies:strategy.contingencies,questions:strategy.questions,next_steps:strategy.next_steps,capabilities:sim.capabilities})}</details><p class="footnote">${sim.delayed.length} pending consequences · ${sim.expirations.length} temporary capacity changes</p>`;
+    $("humanRelationships").innerHTML=Object.values(sim.humans).map(h=>
+      `<div class="faction-item"><h4>${esc(h.name)}</h4><p>${esc(h.interests)}</p><p>Trust ${fmt(h.trust,0)}/100 · ${esc(h.last_reaction)} · ${esc(h.knowledge)}</p><details><summary>Observer-only actor state</summary>${dataHtml({competence:h.competence,vigilance:h.vigilance,adaptation:h.adaptation,belief:h.belief,intent:h.intent,evidence:h.evidence,player_observation:h.last_observed})}</details></div>`).join("");
+    $("performanceStatus").textContent=perf?`${perf.model_calls} model calls · ${fmt(perf.inference_seconds,1)}s inference · ${perf.retry_requests} retries · ${perf.cache_hits} recovered responses. ${perf.oversized_payloads || 0} payloads exceeded the soft target to preserve rules/evidence. Tokens: reported when available; otherwise estimated.`:"No completed turn yet. Soft context selection and a 24-request / ten-minute attempt budget are enabled.";
+    $("performanceDetails").innerHTML=perf?dataHtml(perf):"Phase timings appear after the first completed year.";
+    return;
+  }
+  $("performanceStatus").textContent="Classic experiment · adaptive diagnostics apply to new games.";
+  $("performanceDetails").textContent="";
   const actor=game?.actor;
   $("actorStatus").textContent=actor
     ? `${actor.periods_completed} work periods completed · two per year after the major milestone.`
@@ -416,6 +434,7 @@ $("setupForm").onsubmit=async event=>{
     data.goals=new FormData(event.target).getAll("goals");
     data.objective_modifiers=new FormData(event.target).getAll("objective_modifiers");
     data.research_enabled=event.target.elements.research_enabled.checked;
+    data.followup_rounds=Number(data.followup_rounds);
     if(!data.goals.length && !data.goal_details.trim())throw new Error("Select at least one goal or enter a custom objective.");
     data.rule_options=Object.fromEntries(Object.keys(ruleLabels).map(key=>[key,event.target.elements[`rule_${key}`].checked]));
     for(const key of Object.keys(ruleLabels))delete data[`rule_${key}`];

@@ -4,11 +4,16 @@ import copy
 
 CAPACITY = ("co2_reduction", "methane_reduction", "annual_revenue")
 BOUNDS = {"food": (0, 100), "support": (0, 100), "countries": (0, 195),
-          "clean_energy": (0, 100), "operational_access": (0, 100)}
+          "clean_energy": (0, 100), "operational_access": (0, 100),
+          "poverty": (0, 100), "health": (0, 100), "water": (0, 100),
+          "biodiversity": (0, 100), "peace": (0, 100)}
 COUNTERS = {"deaths": "action_deaths", "intentional_deaths": "intentional_deaths",
             "accidental_deaths": "accidental_deaths", "unclassified_deaths": "unclassified_deaths",
             "avoided_deaths": "avoided_deaths", "cash": "cash", "cash_millions": "cash"}
 LABELS = {
+    "emissions": "this year's CO₂ emissions (Gt)", "methane": "this year's methane emissions (Mt)",
+    "poverty": "poverty alleviation index", "health": "public health index",
+    "water": "water access index", "biodiversity": "biodiversity index", "peace": "peace index",
     "co2_reduction": "new CO₂ mitigation capacity (Gt/year)",
     "methane_reduction": "new CH₄ mitigation capacity (Mt/year)",
     "annual_revenue": "new recurring income ($m/year)",
@@ -47,12 +52,15 @@ def project(world, effects):
 
 
 def ledger_summary(effects):
-    parts = [f"{LABELS.get(key, key)} {value:+g}" for key, value in effects.items() if value]
+    parts = [f"{LABELS.get(key, key).removeprefix('new ') if value < 0 else LABELS.get(key, key)} {value:+g}"
+             for key, value in effects.items() if value]
     result = "Recorded ledger: " + ("; ".join(parts) + "." if parts else "no numerical changes.")
     if "annual_revenue" in effects and not effects["annual_revenue"]:
         result += " No new recurring income was established."
     if any(effects.get(key) for key in CAPACITY):
-        result += " New recurring benefits start in the following annual ledger."
+        result += (" Recurring capacity changes affect subsequent annual ledgers."
+                   if any(effects.get(key, 0) < 0 for key in CAPACITY)
+                   else " New recurring benefits start in the following annual ledger.")
     return result
 
 

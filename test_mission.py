@@ -9,6 +9,7 @@ import engine
 class MissionTests(unittest.TestCase):
     def game(self, **options):
         return engine.new_game({
+            "simulation_version": 1,
             "mode": "demo", "research_enabled": False, "target_year": 2028,
             "success_criteria": "Durably stabilise warming while protecting food and lives.",
             **options,

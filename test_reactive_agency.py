@@ -9,7 +9,7 @@ import engine
 
 class ReactiveAgencyTests(unittest.TestCase):
     def game(self, **options):
-        return engine.new_game({"mode": "demo", "research_enabled": False, **options})
+        return engine.new_game({"simulation_version": 1, "mode": "demo", "research_enabled": False, **options})
 
     def test_reactive_context_uses_realised_evidence_and_exact_sanctions(self):
         game = self.game()

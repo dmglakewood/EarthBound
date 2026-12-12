@@ -16,7 +16,7 @@ class ActorTests(unittest.TestCase):
         self.addCleanup(review.stop)
 
     def game(self, **options):
-        return engine.new_game({"mode": "demo", "research_enabled": False, **options})
+        return engine.new_game({"simulation_version": 1, "mode": "demo", "research_enabled": False, **options})
 
     def plan(self, game, **changes):
         plan = actor.demo_plan(game, "Midyear")

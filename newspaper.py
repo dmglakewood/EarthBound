@@ -11,7 +11,8 @@ SECTIONS = {
 
 
 def build(events, year):
-    public = [e for e in events if e["year"] == year and not e.get("observer_only")]
+    public = [e for e in events if e["year"] == year and not e.get("observer_only")
+              and e.get("data", {}).get("public_knowledge") is not False]
     stories = [
         {"section": SECTIONS[e["kind"]], "headline": e["title"],
          "body": e["body"], "event_id": e["id"]}
@@ -47,8 +48,11 @@ def export_edition(event, events):
             ("emissions", "Annual CO₂", " Gt"), ("temperature", "Warming", " °C"),
             ("cash", "Available funds", " $m"), ("support", "Public support", " /100"),
             ("food", "Food security", " /100"),
-            ("action_deaths", "Intervention deaths (estimated)", ""),
-        ) if key in world)
+             ("action_deaths", "Intervention deaths (estimated)", ""),
+             ("health", "Public health index (abstract)", ""),
+             ("water", "Water access index (abstract)", ""),
+             ("biodiversity", "Biodiversity index (abstract)", ""),
+         ) if key in world)
     return (
         f'<article class="newspaper"><header><small>YEAR-END EDITION · {event["year"]}</small>'
         '<h1>The Earthbound Gazette</h1></header>'

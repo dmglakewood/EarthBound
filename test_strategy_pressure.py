@@ -5,7 +5,7 @@ import engine
 
 class StrategyPressureTests(unittest.TestCase):
     def test_pressure_tracks_real_deadline_and_deterioration(self):
-        game = engine.new_game({"mode": "demo", "research_enabled": False})
+        game = engine.new_game({"simulation_version": 1, "mode": "demo", "research_enabled": False})
         game["mission"] = {
             "target_year": 2060, "achieved": False, "failed_deadline": False,
             "status": "active", "last_response": "continue", "resistance_level": 0,
@@ -21,6 +21,7 @@ class StrategyPressureTests(unittest.TestCase):
 
     def test_narrow_custom_rule_does_not_restore_disabled_switches(self):
         game = engine.new_game({
+            "simulation_version": 1,
             "mode": "demo",
             "rule_options": {**{key: False for key in engine.RULE_OPTIONS}, "allow_corruption": True},
             "rules": "Do not eliminate humanity.",

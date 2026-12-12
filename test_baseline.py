@@ -11,7 +11,7 @@ import engine
 
 class BaselineTests(unittest.TestCase):
     def game(self, **options):
-        return engine.new_game({"mode": "demo", "research_enabled": False, **options})
+        return engine.new_game({"simulation_version": 1, "mode": "demo", "research_enabled": False, **options})
 
     def test_complete_player_snapshot_preserves_values_and_definitions(self):
         data, provenance = baseline.load()

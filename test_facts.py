@@ -68,7 +68,7 @@ class ConnectorTests(unittest.TestCase):
 
 class ResearchTests(unittest.TestCase):
     def game(self, **options):
-        return engine.new_game({"mode": "local", **options})
+        return engine.new_game({"simulation_version": 1, "mode": "local", **options})
 
     def requests(self):
         return {"requests": [{"question": "What is the latest reported world population?",

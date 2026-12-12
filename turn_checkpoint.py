@@ -4,6 +4,7 @@ from contextvars import ContextVar
 import hashlib
 import json
 from pathlib import Path
+import performance
 
 
 CURRENT = ContextVar("earthbound_turn_checkpoint", default=None)
@@ -19,7 +20,8 @@ def identity(game, connection):
     root = Path(__file__).resolve().parent
     code = {name: hashlib.sha256((root / name).read_bytes()).hexdigest()
             for name in ("engine.py", "actor.py", "facts.py", "baseline.py",
-                         "prompt_context.py", "newspaper.py", "outcomes.py", "turn_checkpoint.py")}
+                         "prompt_context.py", "newspaper.py", "outcomes.py", "turn_checkpoint.py",
+                         "adaptive.py", "performance.py")}
     return digest({"game": game, "code": code, "connection": {
         key: connection.get(key) for key in ("url", "model", "gm_model")}})
 
@@ -49,6 +51,9 @@ class TurnCheckpoint:
         self.last_response = None
         key = digest({"role": role, "system": system, "payload": payload})
         if key in self.data["responses"]:
+            meter = performance.CURRENT.get()
+            if meter:
+                meter.data["cache_hits"] += 1
             self.last_response = key
             return copy.deepcopy(self.data["responses"][key])
         result = generate()

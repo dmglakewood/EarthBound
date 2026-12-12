@@ -10,7 +10,7 @@ import prompt_context
 
 class PromptContextTests(unittest.TestCase):
     def game(self):
-        return engine.new_game({"mode": "demo", "research_enabled": False,
+        return engine.new_game({"simulation_version": 1, "mode": "demo", "research_enabled": False,
                                 "rules": "A precise custom obligation must remain verbatim."})
 
     def payload(self, count=30):

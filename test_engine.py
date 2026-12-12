@@ -8,7 +8,7 @@ import engine
 
 class GameTests(unittest.TestCase):
     def game(self, **options):
-        return engine.new_game({"mode": "demo", "research_enabled": False, **options})
+        return engine.new_game({"simulation_version": 1, "mode": "demo", "research_enabled": False, **options})
 
     def test_multiple_goals_compile_into_shared_yearly_context(self):
         g = self.game(goals=["hunger", "climate"], goal_details="Prioritise vulnerable communities.")

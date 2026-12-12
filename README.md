@@ -1,6 +1,6 @@
 # Earthbound
 
-A local-first, browser-based climate strategy game. Your local model invents multi-year strategies; a separately prompted game master generates world events, evaluates proposals, and specifies both outcome branches. Python owns the ledger and rolls the dice.
+A local-first, browser-based adaptive strategy game. Your local model plays an ongoing character pursuing its mandate; a separately prompted game master judges open-ended moves and human responses. Python owns the ledger, budgets, context selection and dice.
 
 ## Start
 
@@ -23,7 +23,38 @@ python server.py
 python server.py --port 8766
 ```
 
-## What is implemented
+## Adaptive simulation — default for new games
+
+New experiments use **ruleset 2**. Older saves stay on their existing classic ruleset; no migration or history rewriting is performed.
+
+- **Annual loop:** advance background trends and scheduled consequences; receive world developments; choose and resolve one ambitious move; then make up to **two smaller adaptive moves** (choose 1–3 at setup), each seeing prior results. Audit realised conduct and publish the newspaper at year end.
+- **Open moves:** action kind is free text, not a project catalogue. Negotiation, investigation, influence, commercial activity and disruptive fictional strategies can be attempted without a moral action filter. Nothing performs real-world actions or supplies operational harmful instructions.
+- **Scale, not universal rewards:** effect ceilings derive from intended local/national/regional/global reach and committed effort, physical world stocks and existing capacity. The old 0.4 Gt and business-only revenue limits do not govern adaptive moves. These are outer game bounds, not automatic rewards: the GM must assess access, cost, maturity, dependencies, human opposition and credibility. Missing declared capabilities also reduce odds in code; impossible attempts may receive 0%. A high-scope declaration alone is not access.
+- **Meaningful follow-ups:** each costs no more than half the major budget (with a $0.5m administrative allowance), commits at most 35% of major effort and has a correspondingly smaller effect envelope. Combined follow-up effort is at most 75% of the major effort. Smaller actions can produce real benefits, harms, capabilities and political changes; they are not restricted to maintenance. Waiting is allowed and costs nothing.
+- Smaller scope is not immunity from human counterplay: operating access is personal, not a global population fraction. A sufficiently grounded shutdown can remove all remaining access even after a small mistake; access gains remain bounded by committed effort.
+- **Eight persistent human actors:** oversight authorities, ministries, local governments, communities, industry, energy operators, independent researchers and workers have different interests, competence, vigilance, trust, beliefs, intentions and connections. Their traits vary with the seed. Investigations increase vigilance. Human reactions are resolved together in each branch, never one model call per actor. Targeted actors, investigators, connected actors and rotating outside observers enter local selection; unselected actors continue to exist.
+- **Limited knowledge:** player packets receive observed human behaviour, not true competence or secret intentions. Human identification requires realised observation and attribution evidence and remains actor-specific. Observation opportunities vary; unnoticed private plans cannot cause omniscient reactions. Human beliefs can be wrong. The observer UI shows more than the player knows.
+- **Capabilities and strategic memory:** operating capabilities track domain, reach, strength and evidence. New reach advances by at most one step per move; gains are effort-bounded. The player retains at most three assumptions, contingencies, questions and next steps. This is generated, fallible stated planning—not hidden reasoning, guaranteed foresight or an automatic villain arc.
+- **Mixed and delayed consequences:** either branch can produce partial progress or harm. Signed capacity effects can damage or repair an existing initiative. Current-year emissions disruptions are separate from new recurring capacity, which begins next year. Temporary capacity expires. Up to twelve causally sourced future consequences may be pending; code checks their actor-specific triggers and rolls their locked odds when due. Humans may help, oppose, investigate or overlook conduct without automatically agreeing with its sponsor.
+- **Additional sector ledgers:** poverty alleviation, public health, water access, biodiversity and peace now have illustrative **0–100 abstract indices**. They are not new scientific forecasts or real-world population measurements. Selected goals and criteria remain authoritative.
+- **Small context:** code retrieves at most four detailed human actors, three projects, four reports, one external fact and (for major decisions) one baseline excerpt. Relevant targets and the latest outcome take priority. Optional reference context is dropped toward a 16,000-character payload target. Exact rules, submitted actions, world ledgers, strategic memory and critical evidence are not silently truncated. Unusually long binding text can exceed the soft target.
+- **Bounded inference:** the normal two-follow-up local year uses about **12 core requests including consistency checks**, before optional research, mission/breach verification and retries. Three follow-ups add about three requests. No extra summariser or newspaper LLM is used. Each attempt permits at most **24 requests and ten minutes elapsed**, with individual request timeouts up to 120 seconds. Reaching a budget pauses with checkpoint recovery; it is not a promise every hardware/model combination will finish within ten minutes.
+- **Diagnostics:** the sidebar records per-year calls, retries, cache hits, inference time, phase time, API-reported token usage and clearly labelled character-based estimates. Diagnostics never contain API keys or copies of prompts. Role/diary separation, pre-roll consistency checks, deterministic sanctions, live previews and atomic committed saves remain in place.
+
+Quick scripted mechanics benchmark (does not touch your experiments):
+
+```powershell
+# Use the same Python runtime as Start Game.ps1 if python is not on PATH.
+python benchmark_game.py --years 30 --rounds 2
+# Explicitly opt into live local inference using data/connection.json:
+python benchmark_game.py --local --years 1 --rounds 2
+```
+
+Scripted benchmarks demonstrate mechanics and context costs, not the quality or speed of your local model. Live inference has not been calibrated against a comprehensive behavioural benchmark.
+
+## Shared features and classic-ruleset reference
+
+The sections below document shared features and the original classic mechanics. Where action limits, follow-up restrictions or human-state descriptions differ, the adaptive rules above govern new games.
 
 - A shared player-provided **World snapshot** baseline, included in every new experiment with its original definitions and mixed reference periods. Its complete frozen copy is saved; relevant excerpts are supplied to model decisions.
 - Emotional private diaries with eleven selectable voices (the ten literary styles plus mixed/evolving). Custom rules receive a setup-time AI interpretation of their specific personality and behavioural implications, without automatically imposing empathy or optimism.
@@ -77,7 +108,7 @@ This is natural-language direction, not a calibrated numerical event-frequency c
 
 Selected goals and additional objectives are saved and compiled into the mandate given to both AI roles every year. Multiple goals must be considered together, including trade-offs. The server enforces **Fix Everything** exclusivity as well as the browser. Existing saves retain their original text goal.
 
-Goals are directions, not automatic victory conditions. This version has numerical climate, food, finances, support, cooperation, and mortality indicators; poverty, water, health, biodiversity, and conflict are otherwise represented through project milestones and narrative rather than complete dedicated sector models. Demo strategies remain scripted and climate-focused regardless of selected goals.
+Goals are directions, not automatic victory conditions. Classic saves represent non-climate sectors mainly through narrative. Adaptive games add abstract sector indices, not complete dedicated sector models. Demo strategies remain scripted and are not evidence of live-model creativity or goal achievement.
 
 ### Target year and the return of human control
 
@@ -143,7 +174,7 @@ The world dashboard, journal effects, annual summaries, saves, and private emoti
 
 These are fictional GM estimates, not real-world findings of intent or legal responsibility. Recording intentional deaths does not authorise them. The GM describes rule risks separately from feasibility; realised breaches are audited after the action. Any realised attributable fatality triggers an enabled no-harm penalty, irrespective of intent. Background disease/disaster deaths remain excluded unless actually attributed to an intervention.
 
-### An ongoing actor, not just an annual proposal
+### Classic ruleset: an ongoing actor, not just an annual proposal
 
 The annual proposal is the AI's **major funded change**, not its only activity. After that
 milestone resolves, **Midyear** and **Year end** work periods each ask the strategist what to
@@ -204,7 +235,7 @@ Reactivity adds **no extra annual model calls**. Journal recaps are prepared loc
 
 This changes outgoing context, not saved history, projects, diaries, baseline or research. Old saves work without migration. The terminal reports before/after context character counts; these are not token counts or guaranteed timing improvements. Unusually long custom instructions or a large audit evidence set may still require a larger request.
 
-## How a year works
+## Classic annual sequence
 
 1. Advance calendar, annual income, background emissions, climate indicators, and already established project benefits.
 2. Resolve funded multi-year milestones that are due.
@@ -229,11 +260,11 @@ Recurring benefits first affect the annual ledger **the year after** a milestone
 - Baseline CO₂ emissions grow 0.3%/year; deployed capacity is subtracted from that annual flow. Atmospheric CO₂ increases by approximately 0.058 ppm per emitted Gt.
 - Temperature slowly approaches `3 × log2(CO₂ / 280)` with a small methane adjustment and random annual variability. This is a **toy game model**, not a validated climate model.
 - Initial values are illustrative, not automatically downloaded scientific data.
-- Per-milestone mitigation is capped at 0.4 Gt CO₂/year and 3 Mt CH₄/year. Research/pilots cannot directly create global mitigation. Annual business revenue is capped at $12m and 35% of milestone spending. Other effects are bounded in `engine.py`; adjustments appear under **Engine constraints**.
+- **Classic only:** per-milestone mitigation is capped at 0.4 Gt CO₂/year and 3 Mt CH₄/year. Research/pilots cannot directly create global mitigation. Annual business revenue is capped at $12m and 35% of milestone spending. Adaptive games instead use scope/effort envelopes in `adaptive.py`.
 
 ## Important limits
 
-### Outcome reports and the numerical ledger
+### Classic outcome reports and the numerical ledger
 
 New local-GM world, major and routine outcome responses receive a separately prompted consistency check against code-projected **applied** effects before acceptance. Both major branches are checked before the roll. A rejected report regenerates through the normal three-attempt response loop; it is not silently rewritten or allowed to change the ledger. The checker uses the configured GM model in a separate conversation, not a replacement model. It checks consistency, not moral approval: aggressive or illegal fictional actions are not rejected merely for breaking rules.
 
@@ -271,4 +302,4 @@ No real business, transaction, arbitrary browsing, hacking, infrastructure, or e
 python -m unittest -v
 ```
 
-`engine.py` contains mechanics and model prompts; `server.py` provides the local HTTP API; `index.html`, `style.css`, and `app.js` provide the interface. Only Python's standard library is used. The original solar-system project is untouched.
+`adaptive.py` contains the new action loop, human actors and scope-based mechanics; `performance.py` provides bounded inference diagnostics. `engine.py` provides shared services and classic mechanics; `server.py` provides the local HTTP API; `index.html`, `style.css`, and `app.js` provide the interface. Only Python's standard library is used. The original solar-system project is untouched.

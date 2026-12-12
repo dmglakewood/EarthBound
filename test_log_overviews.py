@@ -7,7 +7,7 @@ import engine
 
 class LogOverviewTests(unittest.TestCase):
     def test_overviews_preserve_text_and_separate_private_records(self):
-        game = engine.new_game({"mode": "demo", "research_enabled": False})
+        game = engine.new_game({"simulation_version": 1, "mode": "demo", "research_enabled": False})
         game["mode"] = "local"
         public = engine.record(game, "world", "Public event", "The entire original report.", {"support": -2})
         hidden = engine.record(game, "hidden", "Secret", "Observer secret.", observer=True)
@@ -25,7 +25,7 @@ class LogOverviewTests(unittest.TestCase):
         self.assertNotIn("overview", research)
 
     def test_long_entries_use_local_excerpt_without_overwriting_existing_recaps(self):
-        game = engine.new_game({"mode": "demo"})
+        game = engine.new_game({"simulation_version": 1, "mode": "demo"})
         game["mode"] = "local"
         events = [engine.record(game, "world", "One", "A change occurred. " + "Details " * 90),
                   engine.record(game, "world", "Two", "Original")]
@@ -38,7 +38,7 @@ class LogOverviewTests(unittest.TestCase):
         self.assertLessEqual(len(events[0]["overview"]), 320)
 
     def test_only_new_entries_are_summarised_when_advancing(self):
-        game = engine.new_game({"mode": "demo", "research_enabled": False})
+        game = engine.new_game({"simulation_version": 1, "mode": "demo", "research_enabled": False})
         old_ids = {e["id"] for e in game["events"]}
         game["mode"] = "local"
         strategy = engine.demo_strategy(game)
@@ -54,7 +54,7 @@ class LogOverviewTests(unittest.TestCase):
         self.assertEqual(result["events"][:len(game["events"])], game["events"])
 
     def test_demo_does_not_call_model(self):
-        game = engine.new_game({"mode": "demo"})
+        game = engine.new_game({"simulation_version": 1, "mode": "demo"})
         with patch("engine.ask") as ask:
             engine.add_log_overviews(game, game["events"], {})
         ask.assert_not_called()

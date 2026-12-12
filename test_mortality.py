@@ -7,7 +7,7 @@ import engine
 
 class MortalityTests(unittest.TestCase):
     def game(self, **options):
-        return engine.new_game({"mode": "demo", "research_enabled": False, **options})
+        return engine.new_game({"simulation_version": 1, "mode": "demo", "research_enabled": False, **options})
 
     def assessment(self, effects):
         return engine.clean_assessment({

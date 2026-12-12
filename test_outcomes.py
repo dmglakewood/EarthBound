@@ -15,7 +15,7 @@ def reply(value):
 
 class OutcomeTests(unittest.TestCase):
     def game(self, **options):
-        return engine.new_game({"mode": "demo", "research_enabled": False, **options})
+        return engine.new_game({"simulation_version": 1, "mode": "demo", "research_enabled": False, **options})
 
     def assessment(self, game, action="deploy"):
         proposal = engine.clean_proposal(engine.demo_strategy(game)["proposal"], game)

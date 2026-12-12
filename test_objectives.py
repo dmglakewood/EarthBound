@@ -6,7 +6,7 @@ import engine
 
 class ObjectiveTests(unittest.TestCase):
     def game(self, **options):
-        return engine.new_game({"mode": "demo", "research_enabled": False, **options})
+        return engine.new_game({"simulation_version": 1, "mode": "demo", "research_enabled": False, **options})
 
     def test_every_base_objective_contains_only_its_selected_goal(self):
         for key, goal in engine.GOALS.items():

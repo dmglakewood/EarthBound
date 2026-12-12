@@ -22,6 +22,7 @@ FALSE_EVIDENCE = (
 class AuditTests(unittest.TestCase):
     def game(self, **options):
         game = engine.new_game({
+            "simulation_version": 1,
             "mode": "demo", "research_enabled": False, "rules": CUSTOM_RULE,
             "rule_options": {**{key: False for key in engine.RULE_OPTIONS}, "allow_corruption": True},
             **options,

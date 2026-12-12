@@ -11,7 +11,7 @@ import server
 
 class EnginePreviewTests(unittest.TestCase):
     def game(self):
-        return engine.new_game({"mode": "demo", "research_enabled": False})
+        return engine.new_game({"simulation_version": 1, "mode": "demo", "research_enabled": False})
 
     def test_completed_entries_arrive_before_turn_returns_without_mutating_save(self):
         game = self.game()
@@ -60,7 +60,7 @@ class EnginePreviewTests(unittest.TestCase):
 class ServerPreviewTests(unittest.TestCase):
     def setUp(self):
         self.original = copy.deepcopy(server.STATE)
-        self.game = engine.new_game({"mode": "demo", "research_enabled": False})
+        self.game = engine.new_game({"simulation_version": 1, "mode": "demo", "research_enabled": False})
         server.STATE.update(game=self.game, busy=True, error=None, preview=None)
         self.directory = tempfile.TemporaryDirectory()
         self.data_patch = patch("server.DATA", Path(self.directory.name))

@@ -11,6 +11,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+import sys
 from datetime import datetime, timezone
 import facts
 import baseline
@@ -18,6 +19,8 @@ import actor
 import prompt_context
 import turn_checkpoint
 import outcomes
+import adaptive
+import performance
 
 _EVENT_SINK = ContextVar("earthbound_event_sink", default=None)
 
@@ -226,6 +229,13 @@ def validate_model_schema(value, schema, path="response"):
         raise ModelOutputError(f"{path} must be {' or '.join(types)}.")
     if "enum" in schema and value not in schema["enum"]:
         raise ModelOutputError(f"{path} has an unsupported value.")
+    if "const" in schema and value != schema["const"]:
+        raise ModelOutputError(f"{path} must equal its required constant.")
+    if isinstance(value, str):
+        if len(value) < schema.get("minLength", 0):
+            raise ModelOutputError(f"{path} is too short.")
+        if "maxLength" in schema and len(value) > schema["maxLength"]:
+            raise ModelOutputError(f"{path} is too long.")
     if "minimum" in schema and value < schema["minimum"]:
         raise ModelOutputError(f"{path} is below its minimum.")
     if "maximum" in schema and value > schema["maximum"]:
@@ -241,6 +251,8 @@ def validate_model_schema(value, schema, path="response"):
             elif schema.get("additionalProperties") is False:
                 raise ModelOutputError(f"{path} contains an unexpected field.")
     if isinstance(value, list):
+        if len(value) < schema.get("minItems", 0):
+            raise ModelOutputError(f"{path} has too few items.")
         if "maxItems" in schema and len(value) > schema["maxItems"]:
             raise ModelOutputError(f"{path} has too many items.")
         for index, item in enumerate(value):
@@ -342,6 +354,12 @@ def compile_goals(options):
 
 def new_game(options, connection=None):
     mode = options.get("mode", "local")
+    simulation_version = options.get("simulation_version", 2)
+    if isinstance(simulation_version, bool) or simulation_version not in (1, 2):
+        raise ValueError("Choose simulation version 1 (classic) or 2 (adaptive).")
+    followup_rounds = options.get("followup_rounds", 2)
+    if isinstance(followup_rounds, bool) or not isinstance(followup_rounds, int) or followup_rounds not in (1, 2, 3):
+        raise ValueError("Choose one to three follow-up rounds.")
     if mode not in ("local", "demo"):
         raise ValueError("Choose local AI or demonstration mode.")
     goals, goal_details, goal = compile_goals(options)
@@ -399,6 +417,7 @@ def new_game(options, connection=None):
         compiled_rules.append("Additional rules (cannot weaken enabled switches): " + custom_rules)
     game = {
         "version": 1, "id": uuid.uuid4().hex,
+        "simulation_version": simulation_version,
         "name": text(options.get("name") or "The long way home", 100),
         "ai_name": text(options.get("ai_name") or "GAIA", 60).strip() or "GAIA",
         "diary_style": diary_style,
@@ -445,6 +464,13 @@ def new_game(options, connection=None):
     if custom_rules and mode == "local" and connection is not None:
         interpret_rule_personality(game, connection)
     actor.ensure(game)
+    if simulation_version == 2:
+        adaptive.ensure(game, followup_rounds)
+        record(game, "system", "Adaptive strategy simulation",
+               f"One major move and up to {followup_rounds} smaller adaptive rounds each year. "
+               "Human actors have distinct interests, private beliefs and persistent capabilities. "
+               "Sector indices are illustrative game abstractions, not measurements.",
+               {"simulation_version": 2, "followup_rounds": followup_rounds})
     game["history"].append(copy.deepcopy(world))
     return game
 
@@ -535,7 +561,7 @@ def _ask(connection, role, system, payload):
     model = connection.get("gm_model" if role == "gm" else "model", "").strip()
     if not model:
         raise ValueError("Choose a model ID for both roles.")
-    kind = ("actor" if system == actor.PLAN_PROMPT else
+    kind = adaptive.PROMPTS.get(system) or ("actor" if system == actor.PLAN_PROMPT else
             "activity_resolution" if system == actor.RESOLUTION_PROMPT else
             "outcome_consistency" if system == outcomes.CONSISTENCY_PROMPT else
             "deadline_strategy" if role == "strategy" and payload.get("mission") else
@@ -545,7 +571,20 @@ def _ask(connection, role, system, payload):
             "log_overviews" if system == LOG_OVERVIEW_PROMPT else
             "mission_review" if system == MISSION_REVIEW_PROMPT else
             "event" if system == EVENT_PROMPT else "audit" if system == AUDIT_PROMPT else "assessment")
-    schema = MODEL_SCHEMAS[kind]
+    schema = (adaptive.PLAN_SCHEMA if kind == "adaptive_player" else
+              adaptive.REFEREE_SCHEMA if kind == "adaptive_referee" else MODEL_SCHEMAS[kind])
+    if kind == "adaptive_player" and payload.get("phase") == "followup":
+        schema = copy.deepcopy(schema)
+        schema["properties"]["diary"] = {"type": "string", "const": ""}
+    if kind == "event" and payload.get("simulation_version") == 2:
+        schema = copy.deepcopy(schema)
+        for key in adaptive.SECTORS:
+            schema["properties"]["effects"]["properties"][key] = {"type": "number"}
+            schema["properties"]["effects"]["required"].append(key)
+        system += (
+            "\nAdaptive world: also include poverty (alleviation), health, water, biodiversity and "
+            "peace effects, each -2 to +2 abstract index points. Match the report to these effects. "
+            "Human actors have different interests and private knowledge; do not make them omniscient.")
     if kind == "outcome_consistency":
         schema = copy.deepcopy(schema)
         schema["properties"]["issues"]["items"]["properties"]["case"] = {
@@ -553,9 +592,14 @@ def _ask(connection, role, system, payload):
     validation_context = payload
     original_size = prompt_context.size(payload)
     payload = prompt_context.select(kind, payload)
+    if kind in ("adaptive_player", "adaptive_referee"):
+        payload.pop("actor_ids", None)  # Complete ID validation stays engine-local.
+        payload.pop("project_ids", None)
     selected_size = prompt_context.size(payload)
     if selected_size < original_size:
         print(f"[{kind}] local context selection: {original_size:,} -> {selected_size:,} characters", flush=True)
+    if performance.CURRENT.get() and selected_size > 16000:
+        print(f"[{kind}] protected context exceeds the 16,000-character soft target; exact rules/evidence retained.", flush=True)
     if kind == "audit" and payload.get("include_mission_review"):
         schema = copy.deepcopy(schema)
         schema["properties"]["mission_review"] = MODEL_SCHEMAS["mission_review"]
@@ -612,16 +656,23 @@ def _ask(connection, role, system, payload):
     ]
     for attempt in range(3):
         try:
-            result = api_request(connection, "/chat/completions", {
+            request = {
                 "model": model, "messages": messages,
-                "temperature": (0.65 if role == "strategy" else 0.3) if attempt == 0 else 0.2,
+                "temperature": (0.65 if role in ("strategy", "adaptive_player") else 0.3) if attempt == 0 else 0.2,
                 "max_tokens": 4096 if attempt == 0 else 8192,
                 "reasoning_effort": "off",
                 "response_format": {"type": "json_schema", "json_schema": {
                     "name": "earthbound_" + kind, "strict": True, "schema": schema,
                 }},
                 "stream": False,
-            })
+            }
+            meter = performance.CURRENT.get()
+            if meter:
+                result = meter.request(
+                    lambda timeout: api_request(connection, "/chat/completions", request, timeout=timeout),
+                    kind, request, retry=attempt > 0, context_over_budget=selected_size > 16000)
+            else:
+                result = api_request(connection, "/chat/completions", request)
             try:
                 choice = result["choices"][0]
                 content = choice["message"]["content"]
@@ -643,6 +694,16 @@ def _ask(connection, role, system, payload):
                 try:
                     actor.validate_plan(output, validation_context)
                 except ValueError as exc:
+                    raise ModelOutputError(str(exc)) from None
+            elif kind in ("adaptive_player", "adaptive_referee"):
+                try:
+                    if kind == "adaptive_player":
+                        adaptive.validate_plan(output, validation_context)
+                    else:
+                        adaptive.validate_referee(output, validation_context, sys.modules[__name__], connection)
+                except ValueError as exc:
+                    if isinstance(exc, ModelOutputError):
+                        raise
                     raise ModelOutputError(str(exc)) from None
             if kind in ("assessment", "event", "activity_resolution") and validation_context.get("world"):
                 review_outcome_consistency(connection, kind, output, validation_context)
@@ -768,6 +829,8 @@ Audit only actual events and realised action outcomes THIS YEAR, not merely prop
 Use the strategist's ai_name in your summary. Its diary is private and is not supplied.
 Rules are absolute: accidents, ignorance, success, and good intentions are NOT excuses.
 Only report a violation if concrete supplied evidence establishes a breach attributable to the strategist.
+Human beliefs, suspicions and next_intent fields are fallible claims or future plans, not proof
+that their alleged events happened. Judge realised conduct and structured outcomes instead.
 Do not punish independent disasters or corporate actions the strategist did not cause.
 Assess rights violations, illegality, human harm (including injury or deprivation without death),
 corruption if forbidden, deception if forbidden, absence of required consent, and discovery if undetected is enabled.
@@ -1148,6 +1211,7 @@ def clean_event_effects(raw, world):
     for key, (low, high) in {
         "cash": (-5, 12), "support": (-8, 6), "food": (-6, 4),
         "countries": (-2, 3), "clean_energy": (0, .5), "operational_access": (-15, 10),
+        **{key: (-2, 2) for key in adaptive.SECTORS if key in world and key in raw},
     }.items():
         requested = number(raw.get(key))
         value = bound(requested, low, high)
@@ -1287,7 +1351,7 @@ def visible_context(game):
         projects.append(compact)
     world = copy.deepcopy(game["world"])
     ensure_mortality(world)
-    return {
+    context = {
         "year": world["year"], "world": world,
         "ai_name": game.get("ai_name", "GAIA"),
         "rule_options": game.get("rule_options", {}),
@@ -1314,13 +1378,28 @@ def visible_context(game):
             "checked against them. Older narrative may disagree: prose alone never establishes "
             "income, lost/restored capacity or other numerical changes. Existing capacity cannot "
             "be damaged or removed by major/world/routine outcomes in these mechanics; only "
-            "recorded sanctions suspend its benefits. New recurring benefits begin next year."),
+             "recorded sanctions suspend its benefits. New recurring benefits begin next year."),
     }
+    if adaptive.enabled(game):
+        context["simulation_version"] = 2
+        context["major_milestone_effect_limits"] = "Adaptive scope/effort envelopes; not legacy limits."
+        context["outcome_ledger_authority"] = (
+            "Adaptive structured effects are authoritative. Signed capacity changes, temporary "
+            "disruptions and meaningful smaller actions are supported. Existing narrative alone "
+            "never creates capacity, income or knowledge. Recurring capacity starts next year. "
+            "Reports marked public_knowledge=false are known to the player/GM, not automatically "
+            "to human actors or newspapers. Honor each human's actual observation and attribution evidence.")
+        context["adaptive_capabilities"] = copy.deepcopy(game["simulation"]["capabilities"])
+        context["human_observations"] = adaptive.select_humans(game)
+    return context
 
 
 def game_master_context(game):
     """Carry the standing brief on EVERY GM call, never via shared strategist memory."""
-    return {**visible_context(game), "game_master_instructions": game.get("gm_instructions", "")}
+    context = {**visible_context(game), "game_master_instructions": game.get("gm_instructions", "")}
+    if adaptive.enabled(game):
+        context["human_actors"] = adaptive.select_humans(game, gm=True)
+    return context
 
 
 def settle_project(game, project, rng):
@@ -1408,6 +1487,14 @@ def audit_year(game, connection, previous_world):
         and not event["observer_only"] and event["kind"] in (
             "success", "failure", "finance", "project", "world", "resistance", "activity", "human_response")
     ]
+    if adaptive.enabled(game):
+        # Realised private HUMAN reactions can establish discovery. Private player
+        # diaries/strategy never enter the audit, even in adaptive mode.
+        context["this_year_evidence"].extend(
+            {"id": event["id"], "kind": event["kind"], "title": event["title"],
+             "body": event["body"], "data": event["data"]}
+            for event in game["events"] if event["year"] == game["world"]["year"]
+            and event["observer_only"] and event["kind"] == "human_response")
     # Legacy saves retain their original rules; new switch options never retroactively change them.
     switches = game.get("rule_options", {})
     active = {key for key in RULE_OPTIONS if switches.get(key)}
@@ -1856,6 +1943,8 @@ def advance(game, connection, progress=lambda value: None, on_event=None, checkp
 
 def _advance(game, connection, progress, checkpoint=None):
     """Atomic turn: mutate a copy; caller only commits after a complete turn."""
+    if adaptive.enabled(game):
+        return adaptive.advance(game, connection, progress, checkpoint, sys.modules[__name__])
     g = copy.deepcopy(checkpoint.data["game"] if checkpoint and checkpoint.data["game"] else game)
     actor.ensure(g)
     g["world"].setdefault("operational_access", 100.0)

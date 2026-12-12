@@ -54,6 +54,10 @@ def query(payload):
              payload.get("game_master_instructions", "")]
     proposal = payload.get("proposal") or payload.get("last_proposal") or {}
     focus.extend(proposal.get(key, "") for key in ("title", "objective", "plan"))
+    action = payload.get("action") or {}
+    focus.extend(action.get(key, "") for key in ("title", "intent", "observable_goal", "dependencies"))
+    strategy = payload.get("private_strategy") or {}
+    focus.extend(strategy.get(key, "") for key in ("approach", "questions", "next_steps"))
     actor = payload.get("continuing_actor") or {}
     focus.extend(actor.get(key, "") for key in ("priority", "next_priority"))
     for task in (payload.get("activity_plan") or {}).get("activities", []):

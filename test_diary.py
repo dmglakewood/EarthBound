@@ -11,7 +11,7 @@ def anything_goes():
 
 class DiaryTests(unittest.TestCase):
     def game(self, **options):
-        return engine.new_game({"mode": "demo", "research_enabled": False, **options})
+        return engine.new_game({"simulation_version": 1, "mode": "demo", "research_enabled": False, **options})
 
     def test_conduct_rules_do_not_automatically_soften_personality(self):
         game = self.game(diary_style="villainous")
