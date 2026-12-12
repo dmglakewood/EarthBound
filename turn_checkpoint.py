@@ -1,0 +1,65 @@
+"""Private, uncommitted turn recovery. Never stores connection credentials."""
+import copy
+from contextvars import ContextVar
+import hashlib
+import json
+from pathlib import Path
+
+
+CURRENT = ContextVar("earthbound_turn_checkpoint", default=None)
+
+
+def digest(value):
+    return hashlib.sha256(json.dumps(
+        value, sort_keys=True, ensure_ascii=False, allow_nan=False,
+        separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def identity(game, connection):
+    root = Path(__file__).resolve().parent
+    code = {name: hashlib.sha256((root / name).read_bytes()).hexdigest()
+            for name in ("engine.py", "actor.py", "facts.py", "baseline.py",
+                         "prompt_context.py", "newspaper.py", "outcomes.py", "turn_checkpoint.py")}
+    return digest({"game": game, "code": code, "connection": {
+        key: connection.get(key) for key in ("url", "model", "gm_model")}})
+
+
+class TurnCheckpoint:
+    def __init__(self, game, connection, stored=None, persist=lambda value: None):
+        expected = identity(game, connection)
+        self.data = copy.deepcopy(stored) if (
+            isinstance(stored, dict) and stored.get("version") == 1
+            and stored.get("identity") == expected) else {
+                "version": 1, "identity": expected, "completed": [],
+                "game": None, "rng": None, "responses": {},
+            }
+        self.persist = persist
+        self.last_response = None
+
+    def done(self, phase, game, rng):
+        self.data.update(
+            game=copy.deepcopy(game), rng=rng.getstate(),
+            completed=[*self.data["completed"], phase], responses={})
+        self.persist(self.data)
+        self.last_response = None
+
+    def call(self, role, system, payload, generate):
+        # A failed request must not invalidate an earlier, successful call in
+        # this phase (for example the audit before a verification timeout).
+        self.last_response = None
+        key = digest({"role": role, "system": system, "payload": payload})
+        if key in self.data["responses"]:
+            self.last_response = key
+            return copy.deepcopy(self.data["responses"][key])
+        result = generate()
+        self.data["responses"][key] = copy.deepcopy(result)
+        self.persist(self.data)
+        self.last_response = key
+        return result
+
+    def reject_response(self):
+        """Do not pin a schema-valid response rejected by a later semantic check."""
+        if self.last_response is not None:
+            self.data["responses"].pop(self.last_response, None)
+            self.persist(self.data)
+            self.last_response = None

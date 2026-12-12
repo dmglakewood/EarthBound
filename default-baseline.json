@@ -1,0 +1,148 @@
+{
+  "title": "World snapshot",
+  "snapshot_as_of": "2026-12-12",
+  "scope_note": "This is a global overview, not a live real-time feed. Each metric includes its reference period and definition. No country-by-country money figures are included.",
+  "metrics": {
+    "population": {
+      "value": 8300678395,
+      "unit": "people",
+      "reference_date": "2026-07-01",
+      "status": "UN medium-variant projection"
+    },
+    "countries": {
+      "value": 195,
+      "definition": "193 UN Member States plus the two UN non-member observer States: the Holy See and the State of Palestine.",
+      "note": "Counts vary if disputed or partially recognized states and dependent territories are included."
+    },
+    "armed_conflicts": {
+      "value": 65,
+      "reference_year": 2025,
+      "definition": "UCDP state-based armed conflicts: at least 25 battle-related deaths during the calendar year, with a state on at least one side.",
+      "status": "Latest complete annual UCDP count available for this snapshot; not a real-time count."
+    },
+    "wars": {
+      "value": 13,
+      "reference_year": 2025,
+      "definition": "Subset of UCDP state-based armed conflicts with at least 1,000 battle-related deaths during the calendar year.",
+      "status": "Latest complete annual UCDP count available for this snapshot; not a real-time count."
+    },
+    "dictatorships": {
+      "value": null,
+      "note": "There is no single universally accepted worldwide count of dictatorships. Use the comparable proxy below rather than treating it as an objective count.",
+      "proxy": {
+        "name": "EIU authoritarian regimes",
+        "value": 61,
+        "reference_year": 2025,
+        "coverage": "167 countries and territories",
+        "definition": "Economist Intelligence Unit Democracy Index category, based on 60 indicators across five areas. This is a regime classification, not a definitive count of dictatorships."
+      }
+    },
+    "forcibly_displaced_people": {
+      "value": 118200000,
+      "unit": "people",
+      "reference_date": "2026-06-30",
+      "definition": "People displaced by persecution, conflict, violence, human rights violations, or events seriously disturbing public order; includes refugees, asylum-seekers, and internally displaced people, counted once in the global total."
+    },
+    "nuclear_armed_states": {
+      "value": 9,
+      "reference_date": "2026-01-01",
+      "countries": [
+        "China",
+        "France",
+        "India",
+        "Israel",
+        "North Korea",
+        "Pakistan",
+        "Russia",
+        "United Kingdom",
+        "United States"
+      ]
+    },
+    "world_gdp": {
+      "value": 111669432109121,
+      "unit": "current US dollars",
+      "reference_year": 2024,
+      "definition": "World gross domestic product: the market value of goods and services produced during a year. GDP is economic output, not cash held by governments or total national wealth."
+    },
+    "internet_use": {
+      "value_percent": 76,
+      "people_online": 6300000000,
+      "people_offline": 2000000000,
+      "reference_year": 2026,
+      "definition": "Estimated share of the world population using the Internet; this measures use, not simply network coverage or availability.",
+      "digital_divide_percent_using_internet": {
+        "high_income_countries": 93,
+        "low_income_countries": 32,
+        "urban_population": 82,
+        "rural_population": 63
+      }
+    }
+  },
+  "methodology": {
+    "currency": "Only the global GDP aggregate is shown; there are no per-country money amounts.",
+    "time_alignment": "The latest available data differ by subject: population projection for mid-2026; displacement at mid-2026; conflict and regime counts for 2025; GDP for 2024.",
+    "caution": "Conflict and political-regime classifications depend on definitions and research methods. Do not compare counts across sources without checking those definitions."
+  },
+  "human_needs_and_health": {
+    "food": {
+      "people_facing_hunger": {
+        "value": 645000000,
+        "share_of_world_population_percent": 7.8,
+        "reference_year": 2025,
+        "definition": "FAO prevalence-of-undernourishment estimate: people facing chronic hunger."
+      },
+      "people_experiencing_moderate_or_severe_food_insecurity": {
+        "value": 2100000000,
+        "share_of_world_population_percent": 25.8,
+        "reference_year": 2025,
+        "definition": "People with moderate or severe constraints on access to adequate food; this is broader than chronic hunger and overlaps with the hunger estimate."
+      }
+    },
+    "water_sanitation_hygiene": {
+      "people_without_safely_managed_drinking_water": {
+        "value": 2100000000,
+        "reference_year": 2024,
+        "definition": "People without an improved drinking-water source on premises that is available when needed and free from contamination. Includes people with less safe forms of service, not only people with no water source.",
+        "breakdown": {
+          "basic_service_not_safely_managed": 1400000000,
+          "limited_service_over_30_minutes_round_trip": 287000000,
+          "unprotected_wells_or_springs": 302000000,
+          "untreated_surface_water": 106000000
+        }
+      },
+      "people_without_safely_managed_sanitation": {
+        "value": 3400000000,
+        "reference_year": 2024
+      },
+      "people_without_basic_hygiene_services": {
+        "value": 1700000000,
+        "reference_year": 2024
+      }
+    },
+    "health": {
+      "people_not_fully_covered_by_essential_health_services": {
+        "value": 4600000000,
+        "reference_year": 2023,
+        "definition": "People not fully covered by the tracked essential health-service indicators; not the same as having no healthcare at all."
+      },
+      "tuberculosis": {
+        "new_illnesses": 10600000,
+        "deaths": 1130000,
+        "reference_year": 2025
+      },
+      "malaria": {
+        "cases": 287000000,
+        "deaths": 634000,
+        "reference_year": 2025,
+        "note": "WHO estimates; cases and deaths are rounded."
+      },
+      "hiv": {
+        "people_living_with_hiv": 41000000,
+        "new_infections": 1200000,
+        "aids_related_deaths": 570000,
+        "reference_year": 2025
+      }
+    },
+    "interpretation_note": "These are estimates from different reporting years and methods. Disease totals are not additive: people may have more than one condition, and deaths or cases can be counted in different indicators. Service-access measures describe levels of access, not individual diagnoses."
+  }
+}

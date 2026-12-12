@@ -1,0 +1,13 @@
+{
+  "year": 2026,
+  "cash": 120,
+  "base_income": 12,
+  "emissions": 41.6,
+  "co2": 425,
+  "temperature": 1.45,
+  "methane": 360,
+  "clean_energy": 42,
+  "food": 78,
+  "support": 50,
+  "countries": 8
+}

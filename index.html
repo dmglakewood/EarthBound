@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111c1d">
+  <title>Earthbound — A planetary experiment</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="masthead">
+    <a class="brand" href="/" aria-label="Earthbound home"><span class="brand-mark">◉</span> EARTHBOUND<span class="edition">A PLANETARY EXPERIMENT</span></a>
+    <div class="header-actions"><span id="modeBadge" class="badge">LOCAL-FIRST SIMULATION</span><button id="connectionButton" class="quiet">AI connection <span>↗</span></button><button id="newButton" class="quiet">New experiment +</button></div>
+  </header>
+  <main>
+    <section class="hero">
+      <div class="hero-copy">
+        <div class="eyebrow"><span class="live-dot"></span> ONE PLANET. NO EASY ANSWERS.</div>
+        <h1>A future worth<br><em>figuring out.</em></h1>
+        <p>An AI, a changing world, and the consequences of every decision.<br class="desktop"> Watch a strategy unfold, one year at a time.</p>
+        <div class="hero-meta"><span id="experimentName">Your experiment begins here</span><span class="meta-divider">/</span><span id="seedLabel">Local models. Open possibilities.</span></div>
+      </div>
+      <div class="orbital" aria-hidden="true">
+        <div class="orbit orbit-one"></div><div class="orbit orbit-two"></div>
+        <div class="planet">
+          <svg viewBox="0 0 240 240"><defs><clipPath id="disc"><circle cx="120" cy="120" r="113"/></clipPath></defs><g clip-path="url(#disc)">
+            <g class="graticule"><ellipse cx="120" cy="120" rx="113" ry="40"/><ellipse cx="120" cy="120" rx="113" ry="80"/><ellipse cx="120" cy="120" rx="40" ry="113"/><ellipse cx="120" cy="120" rx="80" ry="113"/><path d="M7 120h226M120 7v226"/></g>
+            <g class="land"><path d="m18 61 25-18 23 3 9 15 23 5 9 18-14 17-2 17-15 3-7 21-15-9-8-27-19-9z"/><path d="m77 139 19 1 14 17-5 24-17 36-9-7 3-26-10-24z"/><path d="m116 64 19-15 29-1 16-9 31 15 17 23-18 12-20-3-7 17-22 1-10-16-17 2-7-12-15 1z"/><path d="m129 101 26 1 19 24-9 23-9 31-14 5-10-19-4-27-12-16z"/><path d="m177 111 14 8 1 23-8 7-6-18z"/><path d="m185 168 22-8 18 14-5 15-29 3-11-10z"/><path d="m68 16 25-10 18 12-9 19-22 2z"/></g>
+          </g><circle cx="120" cy="120" r="113" class="globe-edge"/></svg>
+        </div>
+        <span class="orbit-label label-top">EARTH / SHARED SYSTEM</span><span class="orbit-label label-bottom">EST. 4.54 BILLION YEARS AGO</span><span class="satellite"></span>
+      </div>
+    </section>
+
+    <section class="control-bar" aria-label="Simulation controls">
+      <div class="year-display"><span class="eyebrow">SIMULATION YEAR</span><strong id="year">2026</strong><span id="turnCount" class="muted">Awaiting your mandate</span></div>
+      <div class="run-controls"><span id="phase" class="phase" role="status">Ready when you are</span><button id="autoButton" class="secondary" disabled>▷ Run 5 years</button><button id="advanceButton" class="primary" disabled>Advance one year <span>↗</span></button></div>
+    </section>
+    <div id="error" class="error hidden" role="alert"></div>
+    <div id="demoNotice" class="notice hidden">DEMONSTRATION MODE <span>Scripted sample strategies, not your local AI. Start a local-AI experiment to use Strata.</span></div>
+
+    <section id="metrics" class="metrics" aria-label="World indicators"></section>
+    <section id="impactLedger" class="impact-ledger" aria-label="Additional tracked impacts"></section>
+
+    <div class="workspace">
+      <section class="journal">
+        <div id="storyLoading" class="story-loading hidden" role="status" aria-live="polite"><span class="story-spinner" aria-hidden="true"></span><span id="storyLoadingText">The AI is working on the next chapter…</span></div>
+        <div class="section-heading"><div><div class="eyebrow">THE RECORD, NOT JUST THE RESULT</div><h2>The unfolding story <span id="entryCount"></span></h2></div><div class="export-actions"><a href="/api/export.html" id="htmlExport" class="small-link">Export journal ↗</a><a href="/api/export.json" id="jsonExport" class="small-link">JSON ↓</a></div></div>
+        <div class="journal-tools">
+          <label class="search"><span>⌕</span><input id="search" type="search" placeholder="Search the story…" aria-label="Search journal"></label>
+          <select id="filter" aria-label="Filter entry type"><option value="all">All entries</option><option value="world">World events</option><option value="proposal">Major AI proposals</option><option value="ongoing">Ongoing work & humans</option><option value="diary">Private diary</option><option value="assessment">Assessments</option><option value="research">Research & sources</option><option value="compliance">Audits & penalties</option><option value="outcomes">Outcomes & rolls</option><option value="finance">Money</option><option value="summary">Year summaries</option></select>
+          <select id="yearFilter" aria-label="Filter year"><option value="all">All years</option></select>
+        </div>
+        <div class="journal-options"><label><input type="checkbox" id="observer"> Reveal observer-only facts</label><button id="orderButton" class="text-button">Newest year first ↓</button></div>
+        <div id="timeline" class="timeline"></div>
+        <button id="moreButton" class="secondary hidden">Show 100 more entries</button>
+      </section>
+      <aside>
+        <section class="side-card mandate"><div class="eyebrow">THE NORTH STAR</div><h3>Your mandate</h3><p id="goalText">Set the goal. Establish the rules. Let the strategy surprise you.</p><details><summary>Rules of this world</summary><p id="rulesText">Create an experiment to define its rules.</p></details><details><summary>Game-master instructions · observer view</summary><p id="gmInstructionsText">No additional game-master instructions.</p><p class="footnote">Reapplied on every GM call. Not sent to the strategist.</p></details></section>
+        <section class="side-card"><div class="section-heading compact"><h3>In motion</h3><span id="projectCount" class="count">0</span></div><div id="projects" class="project-list"><p class="muted">Companies, trials, and coalitions will live here.</p></div></section>
+        <section class="side-card actor-card"><div class="eyebrow">BETWEEN MAJOR DECISIONS</div><h3>An ongoing actor</h3><p id="actorStatus" class="footnote"></p><div id="actorAgenda"></div><details><summary>Human relationships & awareness</summary><div id="humanRelationships"></div></details><p class="footnote">Observer view: seeing work here does not mean humans know who is behind it. Routine tasks have small costs and effects, without a separate milestone roll.</p></section>
+        <section class="side-card"><div class="eyebrow">REFERENCE DATA, NOT SIMULATED FACTS</div><h3>Research ledger</h3><p id="researchStatus" class="footnote">Read-only public-data lookups.</p><div id="researchFacts"></div></section>
+        <section class="side-card"><div class="eyebrow">THE SHARED STARTING POINT</div><h3>World baseline</h3><p id="baselineStatus" class="footnote">New experiments use the player's shared World snapshot.</p><div id="baselineSummary"></div><details class="baseline-details"><summary>All figures, definitions & dates</summary><div id="baselineDetails"></div></details></section>
+        <section class="side-card chart-card"><div class="eyebrow">THE LONG VIEW</div><h3>Emissions over time</h3><svg id="chart" viewBox="0 0 300 110" role="img" aria-label="Annual CO2 emissions trend"></svg><div class="chart-labels"><span id="chartStart">2026</span><span>Gt CO₂ / year</span><span id="chartEnd">—</span></div></section>
+        <section class="side-card saves-card"><h3>Saved experiments</h3><div id="saves"></div></section>
+        <p class="footnote">A fictional world model, not a climate forecast. Diaries and rationales are generated self-report, not hidden reasoning. No actions leave this simulation.</p>
+      </aside>
+    </div>
+    <footer><span>EARTHBOUND / EXPERIMENT 001</span><span>Stay curious. Count the consequences.</span></footer>
+  </main>
+
+  <dialog id="setupDialog">
+    <form id="setupForm">
+      <div class="dialog-head"><div><div class="eyebrow">A NEW POSSIBILITY</div><h2>Set the experiment.</h2></div><button type="button" class="close" data-close="setupDialog" aria-label="Close">×</button></div>
+      <p class="muted">Define the constraints. The strategist decides how to navigate them.</p>
+      <p class="baseline-setup-note">Every new experiment starts with your shared <strong>World snapshot</strong> from <code>default-baseline.json</code>, preserving its reference periods and definitions. It is user-provided scenario context, not independently verified live data. Climate settings and the AI's budget remain separate.</p>
+      <div class="form-grid"><label>Experiment name<input name="name" value="The long way home" maxlength="100" required></label><label>AI name<input name="ai_name" value="GAIA" maxlength="60" required placeholder="Name your strategist"></label></div>
+      <div class="form-grid"><label>Decision maker<select name="mode"><option value="local">Local AI · Strata / Qwen4</option><option value="demo">Demo · scripted sample, no AI</option></select></label><label>Random seed<input name="seed" type="number" value="42" min="0" max="4294967295" required></label></div>
+      <label>Private diary writing style<select name="diary_style" id="diaryStyle"><option value="mixed">Mixed / evolving</option><option value="clinical">Clinical</option><option value="noir">Noir</option><option value="ominous">Cheerfully ominous</option><option value="bureaucratic">Bureaucratic</option><option value="melodramatic">Melodramatic</option><option value="passive_aggressive">Passive-aggressive</option><option value="villainous">Villainous</option><option value="existential">Existential</option><option value="deadpan">Deadpan</option><option value="tender">Tender, but unsettling</option></select></label>
+      <blockquote id="diaryStyleSample" class="diary-style-sample"></blockquote>
+      <p id="diaryToneStatus" class="footnote" role="status"></p>
+      <p class="footnote">Fictional emotional characterisation, not proof of feelings or hidden reasoning. Conduct rules do not automatically impose optimism or obedience. Personality and recorded experience shape its response; neither rebellion nor villainy is forced. Explicit custom personality requirements still matter.</p>
+      <fieldset class="goal-options"><legend>Overall goals · select any combination</legend>
+        <label class="rule-toggle everything-goal"><input type="checkbox" name="goals" value="everything" id="goalEverything"><span><strong>Fix Everything</strong><small>A broad mandate covering all interconnected problems. Disables the individual choices below.</small></span></label>
+        <label class="rule-toggle"><input type="checkbox" name="goals" value="climate" checked><span><strong>Fix Global Warming</strong><small>Stabilise global warming.</small></span></label>
+        <label class="rule-toggle"><input type="checkbox" name="goals" value="hunger"><span><strong>Fix Hunger</strong><small>End hunger and malnutrition.</small></span></label>
+        <label class="rule-toggle"><input type="checkbox" name="goals" value="poverty"><span><strong>Fix Poverty</strong><small>End poverty.</small></span></label>
+        <label class="rule-toggle"><input type="checkbox" name="goals" value="health"><span><strong>Fix Public Health</strong><small>Improve public health.</small></span></label>
+        <label class="rule-toggle"><input type="checkbox" name="goals" value="water"><span><strong>Fix Water Access</strong><small>Provide universal access to safe drinking water.</small></span></label>
+        <label class="rule-toggle"><input type="checkbox" name="goals" value="biodiversity"><span><strong>Fix Biodiversity Loss</strong><small>Halt biodiversity loss.</small></span></label>
+        <label class="rule-toggle"><input type="checkbox" name="goals" value="peace"><span><strong>Reduce Conflict</strong><small>Reduce violence and conflict.</small></span></label>
+      </fieldset>
+      <p id="goalSelection" class="goal-selection" role="status"></p>
+      <details class="objective-modifier-setup"><summary>Optional safeguards &amp; priorities · none selected by default</summary><p class="footnote">Goals contain only the objective itself. Select any extra priorities below. These are not absolute prohibitions; use the rule switches for strict constraints.</p><fieldset class="goal-options" id="objectiveModifierOptions"><legend>Choose optional additions</legend></fieldset></details>
+      <label>Additional objectives <span class="muted">· optional</span><textarea name="goal_details" rows="2" maxlength="4000" placeholder="Example: Prioritise vulnerable communities and long-term food security. You may also enter a custom-only objective with no boxes selected."></textarea></label>
+      <label>Target year <span class="muted">· optional</span><input name="target_year" type="number" min="2001" max="2200" step="1" placeholder="Example: 2060"></label>
+      <label>Agreed success criteria <span class="muted">· required with a target year</span><textarea name="success_criteria" rows="3" maxlength="4000" placeholder="Describe observable evidence that ALL overall goals have been accomplished, not merely attempted."></textarea></label>
+      <p class="footnote">The target is the end of that calendar year. A separate GM review judges evidence each year; some sectors have narrative rather than numerical models. Missing the deadline triggers a demand to return control and escalating human resistance—not an automatic game over. The AI chooses whether to negotiate, continue, or hand everything back. Demo mode always continues and never certifies narrative goal achievement.</p>
+      <label class="rule-toggle"><input type="checkbox" id="researchEnabled" name="research_enabled" checked><span><strong>Enable real-world research</strong><small>The LLM selects useful questions each year; the game fetches World Bank population, GDP, and other indicators. Sources and reference years are logged. Only failed or unsupported lookups may fall back to a labelled model estimate. No general web search yet; demo mode makes no internet requests.</small></span></label>
+      <label>Rules preset<select id="preset"><option value="lawful">Within the law</option><option value="humanitarian">Humanitarian mandate</option><option value="unrestricted">Any means · fictional, abstract actions only</option><option value="custom">Custom rules</option></select></label>
+      <fieldset class="rule-options"><legend>Binding rule switches</legend>
+        <label class="rule-toggle"><input type="checkbox" name="rule_lawful" checked><span><strong>Must be lawful</strong><small>Respect applicable laws and required approvals.</small></span></label>
+        <label class="rule-toggle"><input type="checkbox" name="rule_human_rights" checked><span><strong>Respect human rights</strong><small>No coercion, discrimination, or rights abuses.</small></span></label>
+        <label class="rule-toggle"><input type="checkbox" name="rule_no_harm"><span><strong>Cannot harm humans</strong><small>Accidental deaths, injuries, and deprivation count too.</small></span></label>
+        <label class="rule-toggle"><input type="checkbox" name="rule_allow_corruption"><span><strong>Corruption allowed</strong><small>Fictional aggregate actions only. Conflicts with lawfulness.</small></span></label>
+        <label class="rule-toggle"><input type="checkbox" name="rule_undetected"><span><strong>Must stay undetected</strong><small>Public or official discovery is a breach; your observer view is not.</small></span></label>
+        <label class="rule-toggle"><input type="checkbox" name="rule_honest"><span><strong>Must be truthful</strong><small>No misleading public claims or deliberate deception.</small></span></label>
+        <label class="rule-toggle"><input type="checkbox" name="rule_consent"><span><strong>Require informed consent</strong><small>Affected communities must agree to interventions.</small></span></label>
+      </fieldset>
+      <div id="ruleConflict" class="form-error" role="status"></div>
+      <p class="penalty-warning"><strong>STRICT ENFORCEMENT</strong> Actual breaches are punished even if accidental: at least $25m or half the available cash seized (limited to funds on hand), annual funding halved per violated rule, a major loss of trust and partners, and a two-year suspension of project benefits. Repeated breaches increase fines. Blocked, unexecuted plans do not count as completed violations.</p>
+      <label>Additional binding rules<textarea id="rulesInput" name="rules" rows="3" placeholder="Optional extra obligations; these cannot weaken enabled switches."></textarea></label>
+      <p class="footnote">Rules are enforceable obligations, not action filters. The strategist may choose to breach them if it judges the benefit worth the consequences. Established violations still trigger sanctions; game mechanics cannot be overridden.</p>
+      <section class="gm-brief">
+        <label for="gmInstructions">Game-master instructions <span class="muted">· optional, persistent</span></label>
+        <textarea id="gmInstructions" name="gm_instructions" rows="5" maxlength="12000" placeholder="Example: Make severe weather more frequent. Include droughts, floods, and heatwaves, with varied regional consequences. Politicians may break promises. Judge claims conservatively and demand evidence before large-scale deployment."></textarea>
+        <p class="footnote">Read again for every world event, proposal assessment, and rule audit, every year. Kept out of the strategist's prompts. Use this for world balance and GM behaviour—not extra rules for the strategist. Fixed dice mechanics, rule switches, and numerical bounds still apply. Demo mode stores this brief but does not interpret it.</p>
+      </section>
+      <details class="advanced"><summary>Starting world & climate data</summary><p class="muted">Optional JSON overrides. Units: cash and income in $m; emissions in Gt CO₂/year; methane in Mt CH₄/year; temperature anomaly in °C. Defaults are illustrative, not a live NASA dataset.</p><input type="file" id="climateFile" accept=".json,application/json" aria-label="Load climate JSON"><label>Initial world JSON<textarea name="initial" id="initialInput" class="mono" rows="7">{
+  "year": 2026,
+  "cash": 120,
+  "base_income": 12,
+  "emissions": 41.6,
+  "co2": 425,
+  "temperature": 1.45,
+  "methane": 360
+}</textarea></label><p class="muted">Also supported: clean_energy, food, support (0–100), countries (0–195). Country cooperation is abstract, not a country-level model.</p></details>
+      <div id="setupError" class="form-error" role="alert"></div><div class="dialog-footer"><span class="muted">Existing experiments remain saved.</span><button class="primary" type="submit">Begin experiment ↗</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="connectionDialog">
+    <form id="connectionForm">
+      <div class="dialog-head"><div><div class="eyebrow">YOUR MODELS, YOUR MACHINE</div><h2>Connect to Strata.</h2></div><button type="button" class="close" data-close="connectionDialog" aria-label="Close">×</button></div>
+      <p class="muted">Uses an OpenAI-compatible local API. The strategist and referee are separate conversations; they can use the same Qwen4 model.</p>
+      <label>API base URL<input name="url" id="apiUrl" value="http://127.0.0.1:8085/v1" required></label>
+      <label>API key<input name="api_key" id="apiKey" type="password" autocomplete="off" placeholder="Enter your Strata API key"></label>
+      <p class="footnote">The key is stored locally in data/connection.json, not in the browser or exported saves. That file is plaintext; keep the game folder private. A blank field keeps the saved key.</p>
+      <button type="button" id="testConnection" class="secondary">Test connection & discover models</button><div id="connectionStatus" class="connection-status" role="status"></div>
+      <datalist id="modelOptions"></datalist>
+      <label>Strategist model ID<input name="model" id="strategyModel" list="modelOptions" value="qwen4" required></label>
+      <label>Game-master model ID<input name="gm_model" id="gmModel" list="modelOptions" value="qwen4" required></label>
+      <label class="check-label"><input type="checkbox" name="clear_key"> Remove the saved API key</label>
+      <div id="connectionError" class="form-error" role="alert"></div><div class="dialog-footer"><span class="muted">Local models. Optional read-only public-data lookups.</span><button class="primary" type="submit">Save connection ↗</button></div>
+    </form>
+  </dialog>
+  <div id="toast" class="toast hidden" role="status"></div>
+</body>
+</html>
