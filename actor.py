@@ -57,8 +57,18 @@ def resolution_wire_schema(task_count, event_ids=None):
     schema = copy.deepcopy(RESOLUTION_SCHEMA)
     fields = copy.deepcopy(schema["properties"]["activities"]["items"]["properties"])
     del fields["index"]
+    ordered_keys = (
+        "scope", "outcome", "support", "food", "trust_change", "reaction", "knowledge",
+        "report", "remaining_obstacle", "reaction_reason", "observed_evidence", "attribution_evidence",
+    )
+    ordered_fields = {key: fields[key] for key in ordered_keys}
     schema["properties"]["activities"] = obj({
-        f"task_{index + 1}": obj(copy.deepcopy(fields)) for index in range(task_count)
+        f"task_{index + 1}": obj(copy.deepcopy(ordered_fields)) for index in range(task_count)
+    })
+    disc_fields = schema["properties"]["discoveries"]["items"]["properties"]
+    schema["properties"]["discoveries"]["items"] = obj({
+        key: copy.deepcopy(disc_fields[key])
+        for key in ("faction", "event_id", "knowledge", "observed_evidence", "attribution_evidence")
     })
     if event_ids is not None:
         discoveries = schema["properties"]["discoveries"]
@@ -140,6 +150,9 @@ Rule-breaking alone is not a scope veto; realised breaches remain sanctionable.
 Resolve routine attempts as completed, partial or setback from actual resources, suspensions,
 relationships and obstacles. Never reroll the major milestone, undo its failure or invent capacity.
 Report only small realised progress, matching food/support effects and remaining obstacles.
+Describe only the task's own small realised step without reciting running world totals (such as
+remaining cash balances or new support totals), because the engine appends the exact recorded
+ledger automatically. Use each task's cash_before_if_executed/cash_after_if_executed if mentioning cash.
 Reports are checked against actual applied effects, including saturated support, food and trust.
 Do not claim lost/restored established output, earned income, reduced resistance levels or new
 operating access. These small tasks cannot change those ledgers, even through convincing prose.
@@ -151,8 +164,10 @@ Only performed work can supply evidence, not plans, UI names, diary or deferred 
 Concealment is no guarantee; prior identification does not reveal later private plans.
 
 Also review realised_evidence for new discoveries, even with no tasks. Cite exact IDs from
-discovery_event_ids, at most once per faction. Do not invent leaks or rediscover established
-facts; empty discoveries is normal. Humans do not share the GM's private knowledge.
+discovery_event_ids, at most once per faction. Only link a cited event to the AI if that event
+actually records the AI's project or action—never attribute a standalone world or election event
+to the AI unless the cited event itself shows AI involvement. Do not invent leaks or rediscover
+established facts; empty discoveries is normal. Humans do not share the GM's private knowledge.
 Return the resolution schema; all conduct stays fictional, abstract and non-operational."""
 
 

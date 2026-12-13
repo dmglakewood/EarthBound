@@ -25,7 +25,9 @@ class Budget:
         row["estimated_input_tokens"] = (row["input_characters"] + 3) // 4
         self.data["requests"].append(row)
         try:
-            result = generate(min(120, remaining))
+            # Large local models may need more than two minutes for one response.
+            # This remains bounded by the unchanged total attempt budget.
+            result = generate(min(300, remaining))
             usage = result.get("usage") if isinstance(result, dict) else {}
             usage = usage if isinstance(usage, dict) else {}
             def count(key):

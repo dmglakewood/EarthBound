@@ -51,7 +51,11 @@ def words(value):
 def query(payload):
     """Do not let old reports define their own retrieval relevance."""
     focus = [payload.get("goal", ""), (payload.get("mission") or {}).get("criteria", ""),
-             payload.get("game_master_instructions", "")]
+              payload.get("game_master_instructions", "")]
+    if payload.get("proposing_human"):
+        human = payload["proposing_human"]
+        focus.extend(human.get(key, "") for key in ("interests", "intent", "last_observed"))
+        focus.append((payload.get("proposal_focus") or {}).get("subject", ""))
     proposal = payload.get("proposal") or payload.get("last_proposal") or {}
     focus.extend(proposal.get(key, "") for key in ("title", "objective", "plan"))
     action = payload.get("action") or {}

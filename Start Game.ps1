@@ -35,7 +35,7 @@ if (-not $python) {
 Write-Host ''
 Write-Host 'EARTHBOUND - http://127.0.0.1:8765' -ForegroundColor Green
 Write-Host 'Keep this window open while playing. Start Strata separately.'
-& $python "$PSScriptRoot\server.py" --open-browser
+& $python "$PSScriptRoot\server.py" --host 0.0.0.0 --open-browser
 if ($LASTEXITCODE -ne 0) {
     Write-Host 'The server stopped. The error is shown above.' -ForegroundColor Yellow
     Read-Host 'Press Enter to close'

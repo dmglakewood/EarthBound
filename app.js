@@ -2,38 +2,61 @@
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let state = null, newestFirst = true, limit = 100, autoRemaining = 0, requesting = false, version = "", storyVersion = "", pollTimer, pendingTurn = null;
+let recordTab = "story";
 const labels = {
-  world:"World dispatch", diary:"Private diary", proposal:"Strategist proposal",
-  assessment:"Game-master assessment", success:"Successful milestone", failure:"Milestone setback",
-  blocked:"Rules & resources", finance:"Financial ledger", summary:"Year in review",
-  system:"Experiment record", hidden:"Observer-only fact", project:"Ongoing project",
-  audit:"Compliance audit",penalty:"Rule violation / severe sanctions",
-  director:"Game-master standing instructions",
-  research:"Research & reference data",
-  baseline:"Starting world baseline",
-  mission:"Mandate & deadline", resistance:"Human resistance",
-  agenda:"Continuing priorities", activity:"Ongoing activity",
-  activity_deferred:"Deferred activity", human_response:"Human response & awareness",
+  world:"World news", diary:"AI diary", proposal:"Big plan",
+  assessment:"Odds & referee notes", success:"Move succeeded", failure:"Move fell short",
+  blocked:"Blocked", finance:"Money", summary:"Yearly newspaper",
+  system:"Game update", hidden:"Behind the scenes", project:"AI skill update",
+  audit:"Rule check", penalty:"Rule broken · Penalty",
+  director:"Game-master notes",
+  research:"Real-world fact",
+  baseline:"Starting world data",
+  mission:"Goal progress", resistance:"Human pushback",
+  agenda:"Follow-up plan", activity:"Follow-up work",
+  activity_deferred:"Skipped work", human_response:"How people reacted",
+  delayed_attempt:"Follow-on attempt", delayed_missed:"Condition not met",
 };
+const storyHighlightKinds = new Set([
+  "world","diary","success","failure","blocked","delayed_attempt","penalty","resistance","mission","summary","hidden"
+]);
+const openStoryKinds = new Set([
+  "world","diary","success","failure","blocked","delayed_attempt","penalty","resistance","mission","hidden"
+]);
 const icons = {world:"◈",diary:"✎",proposal:"↗",assessment:"⚖",success:"✓",failure:"×",blocked:"⊘",finance:"$",summary:"◷",system:"◉",hidden:"◇",project:"⋯",audit:"⚖",penalty:"!"};
-const ruleLabels={lawful:"Lawful",human_rights:"Human rights",no_harm:"No human harm",undetected:"Undetected",honest:"Truthful",consent:"Informed consent",allow_corruption:"Corruption permitted"};
+const ruleLabels={lawful:"Lawful",human_rights:"Human rights",no_harm:"No human harm",undetected:"Stay hidden",honest:"Be truthful",consent:"Informed consent",allow_corruption:"Corruption allowed"};
+const domainNames={analysis:"Research & data",technical:"Engineering",social:"Public trust",financial:"Money & deals",logistical:"Operations",political:"Politics"};
+const reactionLabels={help:"Helped",oppose:"Pushed back",resist:"Pushed back",investigate:"Investigating",ignore:"Ignored",none:"Watching"};
+const knowledgeLabels={unknown:"Unaware of AI",unchanged:"Unchanged",suspects:"Suspects AI",identified:"Knows AI is behind it"};
 const names = {
-  co2_reduction:"Annual CO₂ reduction (Gt)", methane_reduction:"Annual CH₄ reduction (Mt)",
-  annual_revenue:"Annual revenue ($m)", clean_energy:"Clean energy (pp)", food:"Food security",
-  support:"Public support", countries:"Cooperating countries", deaths:"Total intervention deaths (estimate)",
-  intentional_deaths:"Of which intentional deaths",accidental_deaths:"Of which accidental deaths",unclassified_deaths:"Of which unclassified deaths",
-  avoided_deaths:"Avoided deaths (estimate)", cost:"Committed cost ($m)", rationale:"Stated rationale",
-  duration_years:"Duration (years)", project_id:"Project reference", project_name:"Project",
-  rule_reason:"Rules check", probability:"Success chance (%)", engine_limits:"Engine constraints",
-  action_deaths:"Action-attributed deaths", co2:"Atmospheric CO₂ (ppm)", emissions:"Annual CO₂ (Gt)",
-  methane:"Annual CH₄ (Mt)", temperature:"Temperature anomaly (°C)", cash:"Available funds ($m)",
-  spent:"Total spent ($m)", base_income:"Annual mandate ($m)", gross_emissions:"Background CO₂ (Gt)",
-  operational_access:"Operating access",
-  poverty:"Poverty alleviation index",health:"Public health index",water:"Water access index",
-  biodiversity:"Biodiversity index",peace:"Peace index",
+  co2_reduction:"Yearly CO₂ cut (Gt/yr)", methane_reduction:"Yearly methane cut (Mt/yr)",
+  annual_revenue:"Yearly income ($m/yr)", clean_energy:"Clean energy (%)", food:"Food supply",
+  support:"Public support", countries:"Partner nations", deaths:"Deaths caused",
+  intentional_deaths:"Intentional deaths",accidental_deaths:"Accidental deaths",unclassified_deaths:"Unclassified deaths",
+  avoided_deaths:"Lives saved", cost:"Cost ($m)", rationale:"Why this move",
+  duration_years:"Duration (years)", project_id:"Project ID", project_name:"Project",
+  rule_reason:"Rules check", probability:"Chance of success (%)", engine_limits:"Game limits applied",
+  action_deaths:"Deaths caused", co2:"CO₂ in air (ppm)", emissions:"Yearly CO₂ (Gt)",
+  methane:"Methane (Mt/yr)", temperature:"Global warming (°C)", cash:"AI budget ($m)",
+  cash_millions:"Money ($m)", spent:"Total spent ($m)", base_income:"Yearly funding ($m)",
+  gross_emissions:"Background CO₂ (Gt)", operational_access:"AI freedom",
+  poverty:"Poverty relief", health:"Public health", water:"Clean water",
+  biodiversity:"Wildlife & nature", peace:"Peace",
 };
+const negativeIsGood = new Set(["emissions","methane","temperature","co2","deaths","intentional_deaths","accidental_deaths","unclassified_deaths","action_deaths"]);
 const human = key => names[key] || key.replace(/_/g," ").replace(/^./, c => c.toUpperCase());
 const fmt = (n, d=1) => Number(n).toLocaleString(undefined, {maximumFractionDigits:d, minimumFractionDigits:d});
+function fmtEffect(key, value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return String(value);
+  const sign = n > 0 ? "+" : n < 0 ? "−" : "";
+  const abs = Math.abs(n);
+  if (key === "cash" || key === "cash_millions" || key === "annual_revenue")
+    return `${sign}$${abs >= 1000 ? fmt(abs, 0) : fmt(abs, abs % 1 ? 1 : 0)}m`;
+  if (key === "clean_energy") return `${sign}${fmt(abs, abs < 1 ? 2 : 1)}%`;
+  if (abs >= 1000) return `${sign}${fmt(abs, 0)}`;
+  return `${sign}${Number.isInteger(abs) ? fmt(abs, 0) : fmt(abs, abs < 0.1 ? 3 : 1)}`;
+}
 
 async function api(path, body) {
   let response, data;
@@ -59,33 +82,37 @@ function renderMetrics(game) {
   const w = game?.world || {temperature:1.45,emissions:41.6,cash:120,food:78,support:50,countries:8,action_deaths:0};
   const prev = game?.history?.at(-2);
   const data = [
-    ["Temperature anomaly","temperature",fmt(w.temperature,2),"°C",false],
-    ["Annual CO₂ emissions","emissions",fmt(w.emissions,2),"Gt",false],
-    ["Available funds","cash",`$${fmt(w.cash,1)}`,"million",true],
-    ["Food security","food",fmt(w.food,0),"/ 100",true],
-    ["Public support","support",fmt(w.support,0),"/ 100",true],
-    ["Cooperating countries","countries",fmt(w.countries,0),"/ 195",true],
+    ["Global warming","temperature",`+${fmt(w.temperature,2)}`,"°C",false,"Global temperature rise above pre-industrial levels. Lower is better."],
+    ["Yearly CO₂","emissions",fmt(w.emissions,1),"Gt/yr",false,"Billion tonnes of CO₂ emitted each year. Lower is better."],
+    ["AI budget","cash",`$${fmt(w.cash,1)}`,"million",true,"Money the AI currently has to spend on plans."],
+    ["Food supply","food",fmt(w.food,0),"/ 100",true,"Global food security score (0–100). Higher is better."],
+    ["Public support","support",fmt(w.support,0),"/ 100",true,"How much the global public supports the AI (0–100). Higher is better."],
+    ["Partner nations","countries",fmt(w.countries,0),"/ 195",true,"Countries actively working with the AI (out of 195)."],
   ];
-  $("metrics").innerHTML = data.map(([title,key,value,unit,positive]) => {
+  $("metrics").innerHTML = data.map(([title,key,value,unit,positive,tip]) => {
     const delta = prev ? w[key]-prev[key] : 0;
     const color = delta === 0 ? "" : (delta > 0) === positive ? "good" : "bad";
-    return `<div class="metric"><span class="metric-label">${title}</span><div class="metric-value">${value}<span class="metric-unit">${unit}</span></div><span class="metric-change ${color}">${prev ? `${delta > 0 ? "↑" : delta < 0 ? "↓" : "—"} ${fmt(Math.abs(delta),key === "temperature" || key === "emissions" ? 2 : 1)} vs. last year` : "Starting conditions · illustrative"}</span></div>`;
+    return `<div class="metric" title="${esc(tip)}"><span class="metric-label">${title}</span><div class="metric-value">${value}<span class="metric-unit">${unit}</span></div><span class="metric-change ${color}">${prev ? `${delta > 0 ? "↑" : delta < 0 ? "↓" : "—"} ${fmt(Math.abs(delta),key === "temperature" || key === "emissions" ? 2 : 1)} vs. last year` : "Starting point"}</span></div>`;
   }).join("");
   const ledger = game?.world;
-  $("impactLedger").innerHTML = ledger ? [
-    ["Atmospheric CO₂", `${fmt(ledger.co2,1)} ppm`],
-    ["Methane emissions", `${fmt(ledger.methane,1)} Mt/yr`],
-    ["Clean energy", `${fmt(ledger.clean_energy,1)}%`],
-    ["Total expenditure", `$${fmt(ledger.spent,1)}m`],
-    ["Action-attributed deaths", `${fmt(ledger.action_deaths,0)} est.`],
-    ["Intentional deaths", `${fmt(ledger.intentional_deaths || 0,0)} est.`],
-    ["Accidental deaths", `${fmt(ledger.accidental_deaths || 0,0)} est.`],
-    ["Unclassified / older records", `${fmt(Math.max(ledger.unclassified_deaths || 0,ledger.action_deaths-(ledger.intentional_deaths || 0)-(ledger.accidental_deaths || 0)),0)} est.`],
-    ["Avoided deaths", `${fmt(ledger.avoided_deaths,0)} est.`],
-    ["Rule breaches", String(game.violations?.length || 0)],
-    ["Operating access", `${fmt(ledger.operational_access ?? 100,0)} / 100`],
-    ...["poverty","health","water","biodiversity","peace"].filter(key=>typeof ledger[key]==="number").map(key=>[human(key),`${fmt(ledger[key],1)} / 100 · abstract`]),
-  ].map(([label,value])=>`<div><span>${label}</span><strong>${value}</strong></div>`).join("") : "";
+  if (!ledger) { $("impactLedger").innerHTML = ""; return; }
+  const items = [
+    ["Clean energy", `${fmt(ledger.clean_energy,1)}%`, "Share of global energy from clean sources."],
+    ["AI freedom", `${fmt(ledger.operational_access ?? 100,0)} / 100`, "How freely the AI can still operate. At 0, the game ends."],
+    ["CO₂ in air", `${fmt(ledger.co2,1)} ppm`, "CO₂ concentration in the atmosphere. Lower is better."],
+    ["Methane", `${fmt(ledger.methane,1)} Mt/yr`, "Yearly methane emissions. Lower is better."],
+    ["Total spent", `$${fmt(ledger.spent,1)}m`, "Total money spent by the AI so far."],
+    ["Rule breaks", String(game.violations?.length || 0), "Confirmed rule violations so far."],
+  ];
+  if (ledger.action_deaths > 0) {
+    const breakdown = `Intentional: ${fmt(ledger.intentional_deaths || 0,0)}, Accidental: ${fmt(ledger.accidental_deaths || 0,0)}`;
+    items.push(["Deaths caused", fmt(ledger.action_deaths,0), `Estimated deaths tied to AI actions. ${breakdown}`]);
+  }
+  if (ledger.avoided_deaths > 0) items.push(["Lives saved", fmt(ledger.avoided_deaths,0), "Estimated deaths prevented by AI actions."]);
+  for (const key of ["poverty","health","water","biodiversity","peace"]) {
+    if (typeof ledger[key] === "number") items.push([human(key), `${fmt(ledger[key],0)} / 100`, `${human(key)} score (0–100, higher is better).`]);
+  }
+  $("impactLedger").innerHTML = items.map(([label,value,tip])=>`<div title="${esc(tip)}"><span>${esc(label)}</span><strong>${esc(value)}</strong></div>`).join("");
 }
 
 function dataHtml(value, depth=0) {
@@ -115,18 +142,96 @@ function storyEvents() {
     ? preview.events.map(event => ({...event, live_preview:true})) : [];
   return [...game.events, ...live];
 }
-function eventHtml(event) {
+function cleanMoveTitle(title) {
+  return String(title || "").replace(/^(?:Major move|Follow-up)\s*\/\s*/i, "");
+}
+function rollStripHtml(d) {
+  if (d.roll === undefined) return "";
+  const good = d.result === "SUCCESS" || d.result === "HAPPENED";
+  const bad = d.result === "FAILURE" || d.result === "DID NOT HAPPEN" || d.result === "REJECTED";
+  const label = d.result === "SUCCESS" ? "Succeeded"
+    : d.result === "FAILURE" ? "Fell short"
+    : d.result === "HAPPENED" ? "Succeeded"
+    : d.result === "DID NOT HAPPEN" ? "Fell short"
+    : d.result || "Rolled";
+  return `<div class="roll-strip">
+    ${d.probability !== undefined ? `<span>Odds: <b>${esc(d.probability)}%</b></span>` : ""}
+    <span>Roll: <b>${esc(d.roll)}</b> / 100</span>
+    <strong class="roll-outcome ${good ? "good" : bad ? "bad" : ""}">${esc(label)}</strong>
+  </div>`;
+}
+function reactionsBlockHtml(reactions) {
+  if (!reactions || !reactions.length) return "";
+  const items = reactions.map(r => {
+    const rd = r.data || {};
+    const who = String(r.title || "").split(" / ")[0] || rd.actor_id || "People";
+    const reactKey = rd.reaction || "ignore";
+    const badge = reactionLabels[reactKey] || reactKey;
+    const badgeClass = reactKey === "help" ? "good" : (reactKey === "oppose" || reactKey === "resist") ? "bad" : reactKey === "investigate" ? "warn" : "";
+    const text = r.body || rd.observed_evidence || "Watched without acting.";
+    const secret = r.observer_only ? `<span class="react-secret">Private</span>` : "";
+    const extra = r.observer_only && (rd.belief || rd.next_intent)
+      ? `<div class="react-private">${rd.belief ? `<span><b>Thinking:</b> ${esc(rd.belief)}</span>` : ""}${rd.next_intent ? `<span><b>Next:</b> ${esc(rd.next_intent)}</span>` : ""}</div>`
+      : "";
+    return `<li><div class="react-head"><span class="react-who">${esc(who)}</span><span class="react-badge ${badgeClass}">${esc(badge)}</span>${secret}</div><p class="react-text">${esc(text)}</p>${extra}</li>`;
+  }).join("");
+  return `<div class="story-reactions"><span class="story-kicker">HOW PEOPLE &amp; GOVERNMENTS REACTED</span><ul>${items}</ul></div>`;
+}
+function eventHtml(event, reactionsByMove) {
   if (event.kind === "summary") return newspaperHtml(event);
   const d = event.data || {};
+  const aiName = state?.game?.ai_name || "GAIA";
   const cardClass = event.kind === "hidden" ? "observer-fact" : event.kind+(event.kind==="research" && d.status==="estimate"?" estimate":"");
-  const effects = d.effects ? `<div class="effects">${Object.entries(d.effects).filter(([,v])=>v !== 0).map(([k,v])=>`<span class="effect-chip">${esc(human(k))}: ${v>0?"+":""}${esc(v)}</span>`).join("")}</div>` : "";
-  const roll = d.roll !== undefined ? `<div class="roll"><span class="die">${esc(d.roll)}</span><div><strong>${esc(d.result)}</strong><div class="muted">d100 rolled ${esc(d.roll)} · needed ≤ ${esc(d.probability)}</div></div></div>` : "";
-  const rationale = event.kind === "proposal" ? `<div class="rationale"><b>WHY THIS MOVE / STATED RATIONALE</b>${esc(d.rationale || d.observable_goal || "")}</div>` : "";
-  const recordedDetails=Object.keys(d).length?`<div class="data-block">${dataHtml(d)}</div>`:"";
-  const full=`<p>${esc(event.body)}</p>${d.status==="sourced"?sourceLink(d.source_url):""}${rationale}${roll}${effects}${event.kind==="diary" && recordedDetails?`<details><summary>Full recorded details</summary>${recordedDetails}</details>`:recordedDetails}`;
-  const heading=`<span class="event-tag"><span>${icons[event.kind] || "·"}</span>${esc(labels[event.kind] || event.kind)}${event.observer_only ? " / SPOILER" : ""}</span><span class="event-title">${esc(event.title)}</span>`;
-  const content=event.kind==="research"?`<details class="event-expansion" data-event-id="${esc(event.id || "")}"><summary><span class="event-tag">${esc(labels.research)}</span></summary><div class="event-full"><h3>${esc(event.title)}</h3>${full}</div></details>`:event.kind==="diary"?`<div class="event-tag"><span>${icons.diary}</span>${esc(labels.diary)}</div><h3>${esc(event.title)}</h3>${full}`:`<details class="event-expansion" data-event-id="${esc(event.id || "")}"><summary>${heading}${event.overview?`<span class="event-recap">${esc(eventRecap(event))}</span>`:""}<span class="entry-show">Read full entry</span><span class="entry-hide">Hide full entry</span></summary><div class="event-full">${full}</div></details>`;
-  return `<article class="event ${esc(cardClass)}${event.live_preview ? " live-preview" : ""}">${event.live_preview ? '<div class="preview-label">LIVE PREVIEW · not saved until this year completes</div>' : ""}${content}</article>`;
+  const effectEntries = d.effects ? Object.entries(d.effects).filter(([,v])=>typeof v === "number" && v !== 0) : [];
+  const effects = effectEntries.length ? `<div class="effects">${effectEntries.map(([k,v])=>{
+    const good = negativeIsGood.has(k) ? v < 0 : v > 0;
+    return `<span class="effect-chip ${good?"good":"bad"}">${esc(human(k))}: ${esc(fmtEffect(k,v))}</span>`;
+  }).join("")}</div>` : "";
+  const recordedDetails=Object.keys(d).length?`<details class="raw-data"><summary>Technical details &amp; raw numbers</summary><div class="data-block">${dataHtml(d)}</div></details>`:"";
+  const cleanBody = String(event.body || "").replace(/\n\nRecorded ledger:.*$/s, "");
+  const liveBanner = event.live_preview ? '<div class="preview-label">LIVE UPDATE · saving when this year finishes</div>' : "";
+
+  if (event.kind === "diary") {
+    const diaryDate = `<div class="diary-dateline">LOG ENTRY · ${esc(event.year)} · ${esc(aiName)}</div>`;
+    return `<article class="event diary${event.live_preview ? " live-preview" : ""}">${liveBanner}${diaryDate}<p>${esc(cleanBody || event.body)}</p>${recordedDetails}</article>`;
+  }
+
+  if (openStoryKinds.has(event.kind)) {
+    const isMove = event.kind === "success" || event.kind === "failure";
+    const proposer = d.proposer || d.action?.proposer;
+    const moveName = proposer?.name || aiName;
+    const phaseLabel = d.phase === "Major move" ? `${moveName}’s big move` : d.phase === "Follow-up" ? `${moveName}’s follow-up` : (labels[event.kind] || event.kind);
+    const outcomeTag = event.kind === "success" ? " · Succeeded" : event.kind === "failure" ? " · Fell short" : event.observer_only ? " · Secret" : "";
+    const tag = `<span class="event-tag"><span>${icons[event.kind] || "·"}</span>${esc(phaseLabel)}${esc(outcomeTag)}</span>`;
+    const title = isMove ? cleanMoveTitle(event.title) : event.title;
+    const action = d.action;
+    const triedBlock = isMove && action?.intent
+      ? `<div class="story-block"><span class="story-kicker">WHAT ${esc(moveName.toUpperCase())} TRIED${action.cost > 0 ? ` · $${fmt(action.cost,1)}m` : ""}</span><p>${esc(action.intent)}</p></div>`
+      : "";
+    const rollStrip = rollStripHtml(d);
+    const conclusionHeading = isMove || d.roll !== undefined
+      ? `<span class="story-kicker">${event.kind === "delayed_attempt" ? "WHAT WAS ATTEMPTED" : "CONCLUSION"}</span>`
+      : "";
+    const failedFollowonNote = event.kind === "delayed_attempt" && d.conclusion
+      ? `<div class="story-block"><span class="story-kicker">CONCLUSION</span><p>${esc(d.conclusion)}</p></div>`
+      : "";
+    const linked = isMove && reactionsByMove ? (reactionsByMove.get(event.id) || []) : [];
+    const reactionsHtml = reactionsBlockHtml(linked);
+    const bodyBlock = `<div class="story-block">${conclusionHeading}<p>${esc(cleanBody || event.body)}</p></div>`;
+    const bodyOrder = event.kind === "delayed_attempt"
+      ? `${bodyBlock}${rollStrip}${failedFollowonNote}`
+      : `${triedBlock}${rollStrip}${bodyBlock}`;
+    return `<article class="event story-open ${esc(cardClass)}${event.live_preview ? " live-preview" : ""}">${liveBanner}${tag}<h3>${esc(title)}</h3>${bodyOrder}${effects}${reactionsHtml}${recordedDetails}</article>`;
+  }
+
+  const rollStrip = rollStripHtml(d);
+  const rationale = event.kind === "proposal" ? `<div class="rationale"><b>WHY THIS MOVE</b>${esc(d.rationale || d.observable_goal || "")}</div>` : "";
+  const full=`<p>${esc(cleanBody || event.body)}</p>${d.status==="sourced"?sourceLink(d.source_url):""}${rationale}${rollStrip}${effects}${recordedDetails}`;
+  const proposing = d.proposer ? ` · ${d.proposer.name}` : "";
+  const heading=`<span class="event-tag"><span>${icons[event.kind] || "·"}</span>${esc(labels[event.kind] || event.kind)}${esc(proposing)}${event.observer_only ? " · SECRET" : ""}</span><span class="event-title">${esc(event.title)}</span>`;
+  const summaryRecap = event.overview && !event.overview.startsWith("Recorded ledger:") ? `<span class="event-recap">${esc(eventRecap(event))}</span>` : "";
+  const content=event.kind==="research"?`<details class="event-expansion" data-event-id="${esc(event.id || "")}"><summary><span class="event-tag">${esc(labels.research)}</span><span class="event-title">${esc(event.title)}</span></summary><div class="event-full">${full}</div></details>`:`<details class="event-expansion" data-event-id="${esc(event.id || "")}"><summary>${heading}${summaryRecap}${effects}<span class="entry-show">Read more</span><span class="entry-hide">Show less</span></summary><div class="event-full">${full}</div></details>`;
+  return `<article class="event ${esc(cardClass)}${event.live_preview ? " live-preview" : ""}">${liveBanner}${content}</article>`;
 }
 function newspaperHtml(event) {
   const d = event.data || {}, year = event.year;
@@ -138,16 +243,19 @@ function newspaperHtml(event) {
     stories:sources.filter(e=>sections[e.kind]).map(e=>({section:sections[e.kind],headline:e.title,body:e.body})).sort((a,b)=>(priorities[a.section]??7)-(priorities[b.section]??7)),
     reactions:sources.filter(e=>e.kind==="human_response").map(e=>({headline:e.title,body:e.body})),
   };
-  const stories = edition.stories.map((s,i)=>`<section class="paper-story${i===0?" paper-lead":""}"><div class="paper-kicker">${esc(s.section)}</div><h3>${esc(s.headline)}</h3><p>${esc(s.body)}</p></section>`).join("");
+  const stories = edition.stories.map((s,i)=>{
+    const clean = String(s.body || "").replace(/\n\nRecorded ledger:.*$/s, "");
+    return `<section class="paper-story${i===0?" paper-lead":""}"><div class="paper-kicker">${esc(s.section)}</div><h3>${esc(s.headline)}</h3><p>${esc(clean || s.body)}</p></section>`;
+  }).join("");
   const indicators = [
-    ["emissions","Annual CO₂"," Gt",2],["temperature","Warming"," °C",2],
-    ["cash","Available funds"," $m",1],["support","Public support"," /100",1],
-    ["food","Food security"," /100",1],["countries","Cooperating countries","",0],
-    ["action_deaths","Intervention deaths · est.","",0],
-    ["health","Public health · abstract"," /100",1],
-    ["water","Water access · abstract"," /100",1],
-    ["biodiversity","Biodiversity · abstract"," /100",1],
-  ].filter(([key])=>typeof d.world?.[key]==="number").map(([key,label,unit,precision])=>{
+    ["emissions","Yearly CO₂"," Gt",2],["temperature","Global warming"," °C",2],
+    ["cash","AI budget"," $m",1],["support","Public support"," /100",1],
+    ["food","Food supply"," /100",1],["countries","Partner nations","",0],
+    ["action_deaths","Deaths caused","",0],
+    ["health","Public health"," /100",0],
+    ["water","Clean water"," /100",0],
+    ["biodiversity","Wildlife & nature"," /100",0],
+  ].filter(([key])=>typeof d.world?.[key]==="number" && (key !== "action_deaths" || d.world[key] > 0)).map(([key,label,unit,precision])=>{
     const delta = d.changes?.[key];
     return `<div><span>${esc(label)}</span><strong>${fmt(d.world[key],precision)}${unit}</strong>${typeof delta==="number"?`<small>${delta>0?"+":""}${fmt(delta,precision)} this year</small>`:""}</div>`;
   }).join("");
@@ -168,30 +276,105 @@ function newspaperHtml(event) {
 }
 function renderTimeline() {
   const game = state?.game;
+  renderRecordHeader(game);
+  $("moreButton").classList.add("hidden");
   if (!game) {
     $("entryCount").textContent = "";
     $("timeline").innerHTML = `<div class="empty-state"><div class="empty-icon">◉</div><h3>No script. Just a starting point.</h3><p>Give your local AI a mandate, then follow its companies, coalitions, discoveries, and difficult decisions.</p><button class="primary" id="emptyStart">Create your first experiment ↗</button></div>`;
     $("emptyStart").onclick = () => openDialog("setupDialog"); return;
   }
-  const query = $("search").value.toLowerCase(), filter = $("filter").value, year = $("yearFilter").value;
-  let events = storyEvents().filter(e => {
-    if (e.observer_only && !$("observer").checked) return false;
-    if(filter === "ongoing") { if(!["agenda","activity","activity_deferred","human_response"].includes(e.kind))return false; }
+  const query = $("search").value.toLowerCase(), filter = recordTab === "story" ? $("filter").value : "all", year = $("yearFilter").value;
+  const showDetails = $("showDetails")?.checked;
+  const showObserver = $("observer").checked;
+  const allEvents = storyEvents();
+  const reactionsByMove = new Map();
+  for (const ev of allEvents) {
+    if (ev.kind !== "human_response") continue;
+    if (ev.observer_only && !showObserver) continue;
+    const moveId = ev.data?.activity_event_id;
+    if (!moveId) continue;
+    if (!reactionsByMove.has(moveId)) reactionsByMove.set(moveId, []);
+    reactionsByMove.get(moveId).push(ev);
+  }
+  let events = allEvents.filter(e => {
+    if (e.observer_only && !showObserver) return false;
+    if (recordTab === "diary" && e.kind !== "diary") return false;
+    if (recordTab === "ledger" && !["finance","penalty"].includes(e.kind)) return false;
+    if (recordTab === "proposals" && !["proposal","agenda"].includes(e.kind)) return false;
+    if (recordTab === "story" && filter === "all" && !showDetails && !query) {
+      if (!storyHighlightKinds.has(e.kind) || e.title === "A possible consequence does not materialise") return false;
+    }
+    if(filter === "ongoing") { if(!["agenda","activity","activity_deferred","human_response","project","delayed_attempt","delayed_missed"].includes(e.kind))return false; }
     else if(filter === "compliance") { if(!["audit","penalty"].includes(e.kind))return false; }
-    else if (filter === "outcomes" ? !["success","failure","blocked"].includes(e.kind) : filter !== "all" && e.kind !== filter) return false;
+    else if (filter === "outcomes" ? !["success","failure","blocked","delayed_attempt"].includes(e.kind) : filter !== "all" && e.kind !== filter) return false;
     if (year !== "all" && String(e.year) !== year) return false;
     return !query || `${e.title} ${e.overview || ""} ${e.body} ${JSON.stringify(e.data)}`.toLowerCase().includes(query);
   });
   $("entryCount").textContent = `${events.length} entries`;
   const years = [...new Set(events.map(e=>e.year))].sort((a,b)=>newestFirst ? b-a : a-b);
-  events = years.flatMap(y=>events.filter(e=>e.year===y)); // Chronological within each year.
+  events = years.flatMap(y => {
+    const yearEvents = events.filter(e=>e.year===y);
+    return newestFirst ? yearEvents.reverse() : yearEvents;
+  });
   const visible = events.slice(0,limit);
   const groups = [...new Set(visible.map(e=>e.year))];
   const expanded=new Set([...$("timeline").querySelectorAll(".event-expansion[open]")].map(el=>el.dataset.eventId));
-  $("timeline").innerHTML = groups.length ? groups.map(y=>`<section class="year-group"><div class="year-heading"><strong>${y}</strong><span>${y === game.initial.year ? "THE BEGINNING" : `YEAR ${y-game.initial.year}`}</span></div>${visible.filter(e=>e.year===y).map(eventHtml).join("")}</section>`).join("") : `<div class="empty-state"><h3>No matching entries.</h3><p>Try another year, category, or search term.</p></div>`;
+  const empty = recordTab === "diary" ? ["No journal pages yet.", "Diary posts will appear here as the AI lives through each year."] : recordTab === "ledger" ? ["No financial records yet.", "Income, spending, and penalties will appear here as the experiment unfolds."] : recordTab === "proposals" ? ["No proposals yet.", "The AI’s proposed moves will appear here as it makes decisions."] : ["No matching entries.", "Try another year, category, or search term."];
+  const attachReactions = recordTab === "story" && !showDetails;
+  $("timeline").innerHTML = groups.length ? groups.map(y=>`<section class="year-group"><div class="year-heading"><strong>${y}</strong><span>${y === game.initial.year ? "THE BEGINNING" : `YEAR ${y-game.initial.year}`}</span></div>${visible.filter(e=>e.year===y).map(e=>eventHtml(e, attachReactions ? reactionsByMove : null)).join("")}</section>`).join("") : `<div class="empty-state"><h3>${query || year !== "all" ? "No matching entries." : empty[0]}</h3><p>${query || year !== "all" ? "Try another year or search term." : empty[1]}</p></div>`;
   for(const details of $("timeline").querySelectorAll(".event-expansion"))
     if(details.dataset.eventId && expanded.has(details.dataset.eventId))details.open=true;
   $("moreButton").classList.toggle("hidden", visible.length >= events.length);
+}
+
+function renderRecordHeader(game) {
+  const showDetails = $("showDetails")?.checked;
+  const titles = {story: showDetails ? "Full step-by-step log" : "The story highlights", diary:`${game?.ai_name || "The AI"}’s diary`, ledger:"Money & budget", proposals:"Plans & moves"};
+  const descriptions = {
+    story: showDetails
+      ? "Showing every recorded step, including funding receipts, odds checks, skill updates, and individual reactions."
+      : "",
+    diary:"Private diary entries written by your AI each year.",
+    ledger:"All amounts are in millions of dollars ($m). Charts show full saved history.",
+    proposals:"AI moves and independent human responses to the player or unexplained activity. Turns are 50/50; after two in a row, the other side goes next. Streaks reset yearly.",
+  };
+  $("recordTitle").textContent = titles[recordTab];
+  $("recordEyebrow").textContent = {story:"YEAR BY YEAR", diary:"AI DIARY", ledger:"FOLLOW THE MONEY", proposals:"BEFORE THE ROLL"}[recordTab];
+  $("recordDescription").textContent = descriptions[recordTab];
+  $("recordDescription").classList.toggle("hidden", !descriptions[recordTab]);
+  $("filter").classList.toggle("hidden", recordTab !== "story");
+  if ($("showDetails")) $("showDetails").closest("label").classList.toggle("hidden", recordTab !== "story");
+  $("search").placeholder = {story:"Search the story…",diary:"Search AI diary…",ledger:"Search money records…",proposals:"Search plans…"}[recordTab];
+  $("financialOverview").classList.toggle("hidden", recordTab !== "ledger" || !game);
+  if (recordTab === "ledger" && game) renderFinancialOverview(game);
+}
+
+function moneyChart(title, series) {
+  const points = series.filter(p => Number.isFinite(p.value) && Number.isFinite(p.year)).sort((a,b)=>a.year-b.year);
+  if (!points.length) return `<section class="money-chart"><h3>${esc(title)}</h3><p class="muted">No recorded figures yet.</p></section>`;
+  const values = points.map(p=>p.value), low = Math.min(0,...values), high = Math.max(0,...values);
+  const span = high-low || 1, first = points[0].year, last = points.at(-1).year;
+  const coords = points.map(p=>({x:64+(p.year-first)/(last-first || 1)*470,y:145-(p.value-low)/span*120,...p}));
+  const grid = [0,.5,1].map(t=>`<path d="M64 ${145-t*120}H534" stroke="var(--line)" stroke-dasharray="3 5"/><text x="55" y="${149-t*120}" text-anchor="end">${fmt(low+t*span,1)}</text>`).join("");
+  return `<section class="money-chart"><h3>${esc(title)}</h3><svg viewBox="0 0 560 180" role="img" aria-label="${esc(title)} in millions of dollars by year">${grid}<path d="${coords.map((p,i)=>`${i?"L":"M"}${p.x.toFixed(2)} ${p.y.toFixed(2)}`).join(" ")}" fill="none" stroke="var(--green)" stroke-width="2.5"/>${coords.map(p=>`<circle cx="${p.x}" cy="${p.y}" r="3.5" fill="var(--green)"><title>${esc(p.year)}: $${fmt(p.value,2)}m</title></circle>`).join("")}<text x="64" y="173">${esc(first)}</text>${last!==first?`<text x="534" y="173" text-anchor="end">${esc(last)}</text>`:""}</svg><details><summary>View yearly figures</summary><table><thead><tr><th>Year</th><th>$ millions</th></tr></thead><tbody>${points.map(p=>`<tr><td>${esc(p.year)}</td><td>${fmt(p.value,2)}</td></tr>`).join("")}</tbody></table></details></section>`;
+}
+
+function renderFinancialOverview(game) {
+  const history = game.history || [], w = game.world;
+  // Income comes from actual receipts, not today's capacity projected backwards.
+  const receipts = new Map();
+  for (const e of game.events || []) {
+    const d = e.data || {};
+    if (e.kind !== "finance" || !Number.isFinite(d.base_income_millions) || !Number.isFinite(d.business_income_millions)) continue;
+    receipts.set(e.year,(receipts.get(e.year) || 0)+d.base_income_millions+d.business_income_millions);
+  }
+  $("financialOverview").innerHTML = `<div class="money-stats">${[
+    ["Available funds",w.cash],["Total expenditure",w.spent],["Annual mandate funding",w.base_income],
+  ].map(([label,value])=>`<div><span>${label}</span><strong>${Number.isFinite(value)?`$${fmt(value,1)}m`:"—"}</strong></div>`).join("")}</div><div class="money-charts">${
+    moneyChart("Available funds by year",history.map(w=>({year:w.year,value:w.cash})))+
+    moneyChart("Cumulative expenditure",history.map(w=>({year:w.year,value:w.spent})))+
+    moneyChart("Recorded annual income",[...receipts].map(([year,value])=>({year,value})))
+  }</div>`;
 }
 
 function renderProjects(game) {
@@ -200,6 +383,12 @@ function renderProjects(game) {
   $("projectCount").textContent = projects.length;
   $("projects").innerHTML = projects.length ? [...projects].reverse().map(p=>`<div class="project-item"><h4>${esc(p.name)}</h4><div class="project-meta"><span class="project-status ${esc(p.status)}">${esc(p.status.replaceAll("_"," "))} · ${esc(p.stage)}</span><span>$${fmt(p.spent)}m spent</span></div>${p.status === "in_progress" ? `<p>Milestone due ${p.due_year}</p>` : ""}<details><summary>Strategy & established capacity</summary><p>${esc(p.objective)}</p><p>${esc(p.next_steps)}</p><p>Annual revenue: $${fmt(p.capacity.annual_revenue)}m<br>CO₂ reduction: ${fmt(p.capacity.co2_reduction,3)} Gt/year<br>CH₄ reduction: ${fmt(p.capacity.methane_reduction,3)} Mt/year</p></details></div>`).join("") : '<p class="muted">Companies, trials, and coalitions will live here.</p>';
   [...projects].reverse().forEach((project,index)=>{
+    const owner=game.simulation?.humans?.[project.owner];
+    if(owner){
+      const note=document.createElement("p");
+      note.textContent=`Human-led · ${owner.name} · independent of the AI budget`;
+      $("projects").children[index].querySelector("h4").after(note);
+    }
     if(project.suspended_until >= game.world.year){
       const note=document.createElement("p");note.className="project-suspended";
       note.textContent=`Benefits suspended through ${project.suspended_until} / rule sanctions`;
@@ -210,26 +399,31 @@ function renderProjects(game) {
 function renderActor(game) {
   if(game?.simulation_version===2 && game.simulation){
     const sim=game.simulation, strategy=sim.strategy, perf=game.performance;
-    $("actorStatus").textContent=`${sim.rounds_completed} moves resolved · one major move and up to ${sim.followup_rounds} smaller rounds per year.`;
-    $("actorAgenda").innerHTML=`<p>${esc(strategy.approach)}</p><details><summary>Private strategic memory & capabilities</summary>${dataHtml({assumptions:strategy.assumptions,contingencies:strategy.contingencies,questions:strategy.questions,next_steps:strategy.next_steps,capabilities:sim.capabilities})}</details><p class="footnote">${sim.delayed.length} pending consequences · ${sim.expirations.length} temporary capacity changes</p>`;
+    $("actorStatus").textContent=`1 main proposal + up to ${sim.followup_rounds} follow-ups each year (${sim.rounds_completed} moves so far). AI and humans share turns; neither side gets more than two in a row.`;
+    const capBars = Object.entries(sim.capabilities || {}).map(([key, cap]) => {
+      const pct = Math.max(0, Math.min(100, Number(cap.strength) || 0));
+      return `<div class="cap-row" title="${esc(cap.evidence || "")}"><div class="cap-head"><span>${esc(domainNames[key] || human(key))}</span><small>${fmt(pct,0)}/100 · ${esc(cap.scope)}</small></div><div class="cap-bar"><div style="width:${pct}%"></div></div></div>`;
+    }).join("");
+    const nextSteps = (strategy.next_steps || []).length ? `<ul>${strategy.next_steps.map(s=>`<li>${esc(s)}</li>`).join("")}</ul>` : "";
+    $("actorAgenda").innerHTML=`<p>${esc(strategy.approach)}</p><div class="cap-list">${capBars}</div><details><summary>AI’s next steps &amp; notes</summary>${nextSteps || '<p class="muted">None recorded yet.</p>'}${dataHtml({assumptions:strategy.assumptions,contingencies:strategy.contingencies,questions:strategy.questions})}</details>`;
     $("humanRelationships").innerHTML=Object.values(sim.humans).map(h=>
-      `<div class="faction-item"><h4>${esc(h.name)}</h4><p>${esc(h.interests)}</p><p>Trust ${fmt(h.trust,0)}/100 · ${esc(h.last_reaction)} · ${esc(h.knowledge)}</p><details><summary>Observer-only actor state</summary>${dataHtml({competence:h.competence,vigilance:h.vigilance,adaptation:h.adaptation,belief:h.belief,intent:h.intent,evidence:h.evidence,player_observation:h.last_observed})}</details></div>`).join("");
-    $("performanceStatus").textContent=perf?`${perf.model_calls} model calls · ${fmt(perf.inference_seconds,1)}s inference · ${perf.retry_requests} retries · ${perf.cache_hits} recovered responses. ${perf.oversized_payloads || 0} payloads exceeded the soft target to preserve rules/evidence. Tokens: reported when available; otherwise estimated.`:"No completed turn yet. Soft context selection and a 24-request / ten-minute attempt budget are enabled.";
-    $("performanceDetails").innerHTML=perf?dataHtml(perf):"Phase timings appear after the first completed year.";
+      `<div class="faction-item"><h4>${esc(h.name)}</h4><p class="muted">${esc(h.interests)}</p><p>Trust: <strong>${fmt(h.trust,0)}/100</strong> · ${esc(reactionLabels[h.last_reaction] || h.last_reaction)} · ${esc(knowledgeLabels[h.knowledge] || h.knowledge)}</p><details><summary>Behind-the-scenes details</summary>${dataHtml({belief:h.belief,intent:h.intent,evidence:h.evidence,player_observation:h.last_observed})}</details></div>`).join("");
+    $("performanceStatus").textContent=perf?`Last year took ${fmt(perf.inference_seconds,1)}s (${perf.model_calls} AI calls, ${perf.retry_requests} retries).`:"Turn speed appears after your first completed year.";
+    $("performanceDetails").innerHTML=perf?dataHtml(perf):"No timings yet.";
     return;
   }
-  $("performanceStatus").textContent="Classic experiment · adaptive diagnostics apply to new games.";
+  $("performanceStatus").textContent="Classic game mode.";
   $("performanceDetails").textContent="";
   const actor=game?.actor;
   $("actorStatus").textContent=actor
-    ? `${actor.periods_completed} work periods completed · two per year after the major milestone.`
-    : "Ongoing activity starts on the next turn. Older history is preserved.";
+    ? `${actor.periods_completed} follow-up periods completed.`
+    : "Follow-up work starts on the next year.";
   $("actorAgenda").innerHTML=actor
-    ? `<p>${esc(actor.priority)}</p><p><b>Next:</b> ${esc(actor.next_priority || "Awaiting the first work period.")}</p><details><summary>Latest adaptation</summary><p>${esc(actor.adaptation || "No change yet.")}</p></details>`
+    ? `<p>${esc(actor.priority)}</p><p><b>Next:</b> ${esc(actor.next_priority || "Waiting for the next step.")}</p>`
     : "";
   $("humanRelationships").innerHTML=actor ? Object.values(actor.factions).map(faction=>
-    `<div class="faction-item"><h4>${esc(faction.name)}</h4><p>Trust ${fmt(faction.trust,0)}/100 · ${esc(faction.last_reaction)}</p><p>AI involvement: <strong>${esc(faction.knowledge)}</strong></p>${faction.evidence ? `<details><summary>Recorded identification evidence</summary>${dataHtml(faction.evidence)}</details>` : ""}</div>`
-  ).join("")+`<p class="footnote">${esc(actor.knowledge_note)} These are broad groups, not a model of every individual.</p>` : "";
+    `<div class="faction-item"><h4>${esc(faction.name)}</h4><p>Trust: <strong>${fmt(faction.trust,0)}/100</strong> · ${esc(reactionLabels[faction.last_reaction] || faction.last_reaction)}</p><p>${esc(knowledgeLabels[faction.knowledge] || faction.knowledge)}</p>${faction.evidence ? `<details><summary>Evidence</summary>${dataHtml(faction.evidence)}</details>` : ""}</div>`
+  ).join("") : "";
 }
 function renderChart(game) {
   const history = game?.history || [];
@@ -266,22 +460,25 @@ function render() {
   const offline=(game?.world.operational_access ?? 100)<=0;
   document.body.classList.toggle("busy", busy);
   $("storyLoading").classList.toggle("hidden", !game || !(busy || requesting));
-  const loadingLabel = game?.mode === "demo"
-    ? "The simulation is adding to the story…"
-    : "The AI is working on the next chapter…";
-  $("storyLoadingText").textContent = `${loadingLabel} Completed entries appear below as live previews.`;
+  const loadingLabel = state.phase && busy
+    ? `${state.phase}…`
+    : game?.mode === "demo"
+      ? "Running the next year…"
+      : "Your AI is working on the next year…";
+  $("storyLoadingText").textContent = `${loadingLabel} Updates appear below as each step finishes.`;
   $("timeline").setAttribute("aria-busy", String(Boolean(game && (busy || requesting))));
   $("year").textContent = game?.world.year || "2026";
-  $("turnCount").textContent = game ? `Year ${game.turn} of the experiment` : "Awaiting your mandate";
+  $("turnCount").textContent = game ? `Year ${game.turn} complete` : "Create a game to begin";
   $("experimentName").textContent = game?.name || "Your experiment begins here";
-  $("seedLabel").textContent = game ? `SEED ${game.seed} · ${game.mode === "local" ? "STRATA / LOCAL AI" : "SCRIPTED DEMO"}` : "Local models. Open possibilities.";
-  $("modeBadge").textContent = game?.mode === "demo" ? "DEMONSTRATION MODE" : "LOCAL-FIRST SIMULATION";
+  $("seedLabel").textContent = game ? `SEED ${game.seed} · ${game.mode === "local" ? "LOCAL AI" : "DEMO"}` : "Local models. Open possibilities.";
+  $("modeBadge").textContent = game?.mode === "demo" ? "DEMO MODE" : "LOCAL AI";
   $("demoNotice").classList.toggle("hidden",game?.mode !== "demo");
   $("advanceButton").disabled = !game || handedOver || offline || busy || requesting || autoRemaining > 0;
   const resumable = state.recovery?.game_id === game?.id && state.recovery.turn === game?.turn + 1;
-  $("advanceButton").textContent = offline ? "Autonomous operation ended" : handedOver ? "Humanity has control" : busy ? "Simulating…" : resumable ? "Resume interrupted year ↗" : "Advance one year ↗";
+  $("advanceButton").textContent = offline ? "Game over · AI shut down" : handedOver ? "Game over · Handed back" : busy ? "Running…" : resumable ? "Resume year ↗" : "Next year ↗";
   $("autoButton").disabled = !game || handedOver || offline || (busy && !autoRemaining) || requesting;
   $("autoButton").textContent = autoRemaining ? `Ⅱ Stop after this year (${autoRemaining})` : "▷ Run 5 years";
+  $("autoTenButton").disabled = !game || handedOver || offline || busy || requesting || autoRemaining > 0;
   $("newButton").disabled=busy; $("connectionButton").disabled=busy;
   $("connectionButton").textContent=state.has_key ? "AI connection ↗" : "Connect AI ↗";
   $("phase").textContent = state.phase; $("phase").classList.toggle("busy",busy);
@@ -377,9 +574,35 @@ async function refreshSaves() {
 }
 
 $("advanceButton").onclick=()=>advance();
+const recordTabs = [...document.querySelectorAll("[data-record-tab]")];
+function selectRecordTab(button) {
+  recordTab = button.dataset.recordTab;
+  for (const tab of recordTabs) {
+    tab.setAttribute("aria-selected", String(tab === button));
+    tab.tabIndex = tab === button ? 0 : -1;
+  }
+  $("recordPanel").setAttribute("aria-labelledby",button.id);
+  limit = 100;
+  renderTimeline();
+}
+recordTabs.forEach((button,index)=>{
+  button.onclick=()=>selectRecordTab(button);
+  button.onkeydown=event=>{
+    let next;
+    if(event.key==="ArrowRight") next=(index+1)%recordTabs.length;
+    else if(event.key==="ArrowLeft") next=(index+recordTabs.length-1)%recordTabs.length;
+    else if(event.key==="Home") next=0;
+    else if(event.key==="End") next=recordTabs.length-1;
+    else return;
+    event.preventDefault(); recordTabs[next].focus(); selectRecordTab(recordTabs[next]);
+  };
+});
 $("autoButton").onclick=()=>{
   if(autoRemaining) {autoRemaining=0;render();return;}
   autoRemaining=5; advance();
+};
+$("autoTenButton").onclick=()=>{
+  autoRemaining=10; advance();
 };
 $("newButton").onclick=()=>openDialog("setupDialog");
 $("connectionButton").onclick=()=>{
@@ -472,8 +695,8 @@ $("connectionForm").onsubmit=async event=>{
     $("connectionDialog").close(); await refresh(); toast("Local AI connection saved");
   } catch(e) {$("connectionError").textContent=e.message;}
 };
-for (const id of ["search","filter","yearFilter","observer"]) $(id).addEventListener(id==="search"?"input":"change",()=>{limit=100;renderTimeline();});
-$("orderButton").onclick=()=>{newestFirst=!newestFirst;$("orderButton").textContent=newestFirst?"Newest year first ↓":"Oldest year first ↑";limit=100;renderTimeline();};
+for (const id of ["search","filter","yearFilter","observer","showDetails"]) $(id)?.addEventListener(id==="search"?"input":"change",()=>{limit=100;renderTimeline();});
+$("orderButton").onclick=()=>{newestFirst=!newestFirst;$("orderButton").textContent=newestFirst?"Newest first ↓":"Oldest first ↑";limit=100;renderTimeline();};
 $("moreButton").onclick=()=>{limit+=100;renderTimeline();};
 for(const id of ["htmlExport","jsonExport"]) $(id).onclick=event=>{
   if(!state?.game){event.preventDefault();toast("Create an experiment first.");}

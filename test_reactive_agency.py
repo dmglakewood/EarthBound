@@ -160,6 +160,47 @@ class ReactiveAgencyTests(unittest.TestCase):
         self.assertFalse(game["mission"]["achieved"])
         self.assertEqual(ask.call_args.args[2], engine.MISSION_REVIEW_PROMPT)
 
+    def test_sanctions_reflect_only_enabled_rule_switches(self):
+        off = self.game(
+            rule_options={**{key: False for key in engine.RULE_OPTIONS}, "allow_corruption": True},
+            rules="Do not eliminate all humans.",
+        )
+        sanctions_off = engine.strategy_context(off)["reactive_situation"]["sanctions"]
+        self.assertEqual(sanctions_off["active_sanctionable_rules"], ["custom"])
+        self.assertIn("no_harm", sanctions_off["unrestricted_switches"])
+        self.assertIn("no_harm is OFF", sanctions_off["detection"])
+        self.assertNotIn("enforce no-harm deterministically", sanctions_off["detection"])
+
+        none_active = self.game(
+            rule_options={**{key: False for key in engine.RULE_OPTIONS}, "allow_corruption": True},
+            rules="",
+        )
+        sanctions_none = engine.strategy_context(none_active)["reactive_situation"]["sanctions"]
+        self.assertEqual(sanctions_none["active_sanctionable_rules"], [])
+        self.assertIn("No conduct rules are active", sanctions_none["detection"])
+
+        on = self.game(rule_options={"no_harm": True})
+        sanctions_on = engine.strategy_context(on)["reactive_situation"]["sanctions"]
+        self.assertIn("no_harm", sanctions_on["active_sanctionable_rules"])
+        self.assertIn("enforce no-harm deterministically", sanctions_on["detection"])
+
+    def test_low_cash_prompts_revenue_generation_and_low_capital_business_cap(self):
+        game = self.game()
+        game["world"]["cash"] = 5.0
+        reactive = engine.strategy_context(game)["reactive_situation"]
+        self.assertIn("Available funds are low", reactive["funding_note"])
+        self.assertIn("business", reactive["funding_note"])
+        proposal = engine.clean_proposal({
+            **engine.demo_strategy(game)["proposal"],
+            "action": "business", "cost": 4.0,
+        }, game)
+        raw = engine.demo_judge(proposal, game)
+        raw["success"]["effects"]["annual_revenue"] = 10
+        cleaned = engine.clean_assessment(raw, proposal)
+        self.assertEqual(cleaned["success"]["effects"]["annual_revenue"], 2.5)
+        schema, _ = engine.assessment_wire_schema(proposal, game["world"])
+        self.assertEqual(schema["properties"]["success"]["properties"]["effects"]["properties"]["annual_revenue"]["maximum"], 2.5)
+
     def test_bundled_audit_uses_strict_nested_review_schema(self):
         output = {"summary": "No breach.", "violations": [],
                   "mission_review": {"achieved": False, "evidence": "Not demonstrated."}}

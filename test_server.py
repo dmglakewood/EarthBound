@@ -103,6 +103,17 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(self.request("/api/new", {"mode": "demo"}, {"Origin": "http://evil.test"})[0], 403)
         self.assertEqual(self.request("/api/state", headers={"Host": "evil.test"})[0], 403)
 
+    def test_lan_host_checks(self):
+        self.http.allowed_hosts = {"192.168.86.57"}
+        try:
+            self.assertEqual(self.request("/", headers={"Host": "192.168.86.57:8765"})[0], 200)
+            self.assertEqual(self.request("/", headers={"Host": "192.168.86.58:8765"})[0], 403)
+            self.assertEqual(self.request("/api/new", {"mode": "demo"}, {
+                "Host": "192.168.86.57:8765", "Origin": "http://evil.test",
+            })[0], 403)
+        finally:
+            del self.http.allowed_hosts
+
     def test_busy_state_rejects_mutation(self):
         with server.LOCK:
             server.STATE["busy"] = True

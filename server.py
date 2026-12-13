@@ -1,10 +1,11 @@
-"""Local-only web server. Standard library only; no pip install required."""
+"""Local/LAN web server. Standard library only; no pip install required."""
 from __future__ import annotations
 
 import copy
 import html
 import json
 import os
+import socket
 from pathlib import Path
 import threading
 import traceback
@@ -173,7 +174,9 @@ Diaries and rationales are generated self-report, not hidden model reasoning.</p
 class Handler(BaseHTTPRequestHandler):
     def valid_host(self):
         try:
-            return urlparse("http://" + self.headers.get("Host", "")).hostname in ("127.0.0.1", "localhost", "::1")
+            allowed = {"127.0.0.1", "localhost", "::1"}
+            allowed.update(getattr(self.server, "allowed_hosts", ()))
+            return urlparse("http://" + self.headers.get("Host", "")).hostname in allowed
         except ValueError:
             return False
 
@@ -198,7 +201,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         try:
             if not self.valid_host():
-                return self.send(403, {"error": "Only local Host headers are accepted."})
+                return self.send(403, {"error": "Only this server's Host headers are accepted."})
             parsed = urlparse(self.path)
             path = parsed.path
             with LOCK:
@@ -234,7 +237,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         try:
             if not self.valid_host():
-                return self.send(403, {"error": "Only local Host headers are accepted."})
+                return self.send(403, {"error": "Only this server's Host headers are accepted."})
             # Prevent other websites from issuing requests to the local game.
             expected = f"http://{self.headers.get('Host', '')}"
             if self.headers.get("Origin") not in (None, expected):
@@ -308,17 +311,25 @@ if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--host", default="127.0.0.1", help="Use 0.0.0.0 to allow LAN connections.")
     parser.add_argument("--open-browser", action="store_true")
     args = parser.parse_args()
     try:
         load_disk()
     except (ValueError, OSError, KeyError) as exc:
         print(f"Could not restore active save: {exc}")
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    server = ThreadingHTTPServer((args.host, args.port), Handler)
+    server.allowed_hosts = set()
+    if args.host == "0.0.0.0":
+        server.allowed_hosts.update(socket.gethostbyname_ex(socket.gethostname())[2])
+    else:
+        server.allowed_hosts.add(args.host)
     if args.open_browser:
         import webbrowser
         threading.Timer(0.5, lambda: webbrowser.open(f"http://127.0.0.1:{args.port}")).start()
     print(f"\nEARTHBOUND — http://127.0.0.1:{args.port}\nKeep this window open. Ctrl+C stops the server.\n")
+    for address in sorted(server.allowed_hosts - {"127.0.0.1"}):
+        print(f"LAN access: http://{address}:{args.port}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

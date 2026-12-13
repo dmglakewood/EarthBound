@@ -37,8 +37,17 @@ class AdaptiveTests(unittest.TestCase):
             payload = json.loads(request["messages"][1]["content"])
             seen.append((kind, payload, request))
             if kind == "earthbound_adaptive_player":
-                working = {**game, "world": payload["world"]}
-                return response(adaptive.demo_plan(working, payload["phase"] == "followup"))
+                working = copy.deepcopy(game)
+                working["world"] = payload["world"]
+                working["simulation"]["major_envelope"] = payload.get("major_envelope")
+                followup = payload["phase"] == "followup"
+                if (payload.get("proposer") or {}).get("side") == "human":
+                    plan = adaptive.demo_human_plan(working, payload["proposer"], followup)
+                else:
+                    plan = adaptive.demo_plan(working, followup)
+                if payload.get("diary_only"):
+                    plan["action"].update(wait=True, cost=0)
+                return response(plan)
             if kind == "earthbound_adaptive_referee":
                 return response(adaptive.demo_referee(game, payload["action"], payload))
             if kind == "earthbound_outcome_consistency":
@@ -60,7 +69,7 @@ class AdaptiveTests(unittest.TestCase):
     def test_new_games_default_to_adaptive_but_old_saves_stay_classic(self):
         game = self.game()
         self.assertEqual(game["simulation_version"], 2)
-        self.assertEqual(len(game["simulation"]["humans"]), 8)
+        self.assertEqual(len(game["simulation"]["humans"]), len(adaptive.ROSTER))
         self.assertEqual(game["simulation"]["followup_rounds"], 2)
         self.assertFalse(adaptive.enabled({"world": {}}))
         self.assertFalse(adaptive.enabled(self.game(simulation_version=1)))
@@ -84,12 +93,14 @@ class AdaptiveTests(unittest.TestCase):
         with patch("engine.api_request", side_effect=self.transport(game, seen)):
             result = engine.advance(game, {"model": "planner", "gm_model": "referee"})
         kinds = [kind for kind, _, _ in seen]
-        self.assertEqual(kinds.count("earthbound_adaptive_player"), 3)
+        major = next(e for e in result["events"] if e["kind"] in ("success", "failure"))
+        extra_diary = int(major["data"]["proposer"]["side"] == "human")
+        self.assertEqual(kinds.count("earthbound_adaptive_player"), 3 + extra_diary)
         self.assertEqual(kinds.count("earthbound_adaptive_referee"), 3)
-        self.assertEqual(len(seen), 12)
-        self.assertEqual(result["performance"]["model_calls"], 12)
-        self.assertEqual(result["performance"]["reported_prompt_tokens"], 1200)
-        self.assertEqual(result["performance"]["reported_output_tokens"], 600)
+        self.assertEqual(len(seen), 12 + extra_diary)
+        self.assertEqual(result["performance"]["model_calls"], 12 + extra_diary)
+        self.assertEqual(result["performance"]["reported_prompt_tokens"], (12 + extra_diary) * 100)
+        self.assertEqual(result["performance"]["reported_output_tokens"], (12 + extra_diary) * 50)
         self.assertEqual(result["performance"]["retry_requests"], 0)
         self.assertEqual(result["simulation"]["rounds_completed"], 3)
         self.assertNotIn("_major_plan", result)
@@ -100,11 +111,15 @@ class AdaptiveTests(unittest.TestCase):
         seen = []
         with patch("engine.api_request", side_effect=self.transport(game, seen)):
             engine.advance(game, {"model": "planner", "gm_model": "referee"})
-        decisions = [payload for kind, payload, _ in seen if kind == "earthbound_adaptive_player"]
+        decisions = [payload for kind, payload, _ in seen if kind == "earthbound_adaptive_player" and not payload.get("diary_only")]
         self.assertEqual(decisions[0]["last_result"], [])
         self.assertEqual(len(decisions[1]["last_result"]), 1)
-        self.assertNotEqual(decisions[1]["last_result"][0]["event_id"], decisions[2]["last_result"][0]["event_id"])
-        self.assertTrue(decisions[2]["private_strategy"]["assumptions"])
+        if decisions[2]["last_result"]:
+            self.assertNotEqual(decisions[1]["last_result"][0]["event_id"], decisions[2]["last_result"][0]["event_id"])
+        else:
+            self.assertEqual(decisions[2]["proposer"]["side"], "human")
+            self.assertFalse(decisions[2]["proposal_focus"]["identity_established"])
+        self.assertTrue(decisions[2].get("private_strategy") or decisions[2].get("proposing_human"))
 
     def test_scope_effects_scale_and_are_not_old_universal_caps(self):
         game = self.game()
@@ -185,6 +200,80 @@ class AdaptiveTests(unittest.TestCase):
         raw["success"]["capability_changes"][0].update(scope="national", delta=30)
         with self.assertRaisesRegex(ValueError, "committed effort"):
             adaptive.validate_referee(raw, context, engine, {})
+
+    def test_validate_referee_reports_all_branch_errors_together(self):
+        game = self.game()
+        context = self.context(game)
+        raw = adaptive.demo_referee(game, context["action"], context)
+        raw["success"]["capability_changes"] = [
+            {"domain": "social", "delta": 5, "scope": "regional", "evidence": "Expanded outreach."},
+            {"domain": "logistical", "delta": 5, "scope": "regional", "evidence": "Expanded supply."},
+        ]
+        raw["failure"]["capability_changes"] = [
+            {"domain": "technical", "delta": 0, "scope": "national", "evidence": "No gain."},
+        ]
+        with self.assertRaises(ValueError) as caught:
+            adaptive.validate_referee(raw, context, engine, {})
+        message = str(caught.exception)
+        self.assertIn("success.capability_changes[social]", message)
+        self.assertIn("success.capability_changes[logistical]", message)
+        self.assertIn("failure.capability_changes[technical]", message)
+
+    def test_referee_wire_schema_enforces_per_domain_scope_delta_and_actor_ids(self):
+        game = self.game()
+        game["simulation"]["capabilities"]["analysis"]["scope"] = "global"
+        action = {**adaptive.demo_plan(game, False)["action"], "effort": 55, "scope": "regional"}
+        context = self.context(game, action)
+        wire, limits = adaptive.referee_wire_schema(context)
+        self.assertEqual(limits["max_delta"], 16.5)
+        self.assertEqual(limits["domains"]["social"]["max_scope_if_delta_positive"], "national")
+        self.assertEqual(limits["domains"]["analysis"]["max_scope_if_delta_positive"], "global")
+        for branch in ("success", "failure"):
+            variants = wire["properties"][branch]["properties"]["capability_changes"]["items"]["anyOf"]
+            by_domain = {v["properties"]["domain"]["const"]: v for v in variants}
+            self.assertEqual(by_domain["social"]["properties"]["scope"]["enum"], ["local", "national"])
+            self.assertEqual(by_domain["logistical"]["properties"]["scope"]["enum"], ["local", "national"])
+            self.assertEqual(by_domain["analysis"]["properties"]["scope"]["enum"], list(adaptive.SCOPE))
+            self.assertEqual(by_domain["social"]["properties"]["delta"]["maximum"], 16.5)
+            actor_enum = wire["properties"][branch]["properties"]["reactions"]["items"]["properties"]["actor_id"]["enum"]
+            self.assertEqual(actor_enum, [h["id"] for h in context["humans"]])
+
+    def test_plan_wire_schema_enforces_followup_effort_cost_and_actor_bounds(self):
+        game = self.game()
+        game["world"]["cash"] = 50.0
+        game["simulation"]["major_envelope"] = {"effort": 45, "cost": 5.0, "reach": 1.0}
+        game["simulation"]["followup_effort"] = 18
+        ctx = adaptive.packet(game, engine, followup=True)
+        ctx.update(actor_ids=list(game["simulation"]["humans"]), project_ids=[])
+        wire, limits = adaptive.plan_wire_schema(ctx, ctx)
+        # remaining_followup_effort = int(45*0.75) - 18 = 33 - 18 = 15; floor(45*0.35)=15 -> max_effort=15
+        # cash_ceiling = max(0.5, 5.0*0.5) = 2.5 -> max_cost=2.5
+        self.assertEqual(limits["max_effort"], 15)
+        self.assertEqual(limits["max_cost"], 2.5)
+        self.assertFalse(limits["diary_required"])
+        action_props = wire["properties"]["action"]["properties"]
+        self.assertEqual(action_props["effort"]["maximum"], 15)
+        self.assertEqual(action_props["cost"]["maximum"], 2.5)
+        self.assertEqual(wire["properties"]["diary"], {"type": "string", "const": ""})
+        self.assertEqual(wire["properties"]["human_response"], {"type": "string", "const": "continue"})
+        self.assertEqual(action_props["target_actor_ids"]["items"]["enum"], list(game["simulation"]["humans"]))
+
+    def test_validate_plan_reports_all_errors_together(self):
+        game = self.game()
+        game["simulation"]["major_envelope"] = {"effort": 45, "cost": 5.0, "reach": 1.0}
+        game["simulation"]["followup_effort"] = 18
+        ctx = adaptive.packet(game, engine, followup=True)
+        ctx.update(actor_ids=list(game["simulation"]["humans"]), project_ids=[])
+        plan = adaptive.demo_plan(game, True)
+        plan["action"]["effort"] = 30
+        plan["action"]["cost"] = 10.0
+        plan["human_response"] = "handover"
+        with self.assertRaises(ValueError) as caught:
+            adaptive.validate_plan(plan, ctx)
+        message = str(caught.exception)
+        self.assertIn("Follow-up effort must be at most 15.", message)
+        self.assertIn("Follow-up cost must be at most $2.5m.", message)
+        self.assertIn("Handover/negotiation choices", message)
 
     def test_projection_supports_partial_failure_damage_revenue_and_current_disruption(self):
         game = self.game()
@@ -353,6 +442,43 @@ class AdaptiveTests(unittest.TestCase):
         adaptive.annual_start(game, engine, random.Random(1))
         self.assertEqual(game["world"]["health"], before)
         self.assertEqual(game["simulation"]["delayed"], [])
+        missed = game["events"][-1]
+        self.assertEqual(missed["kind"], "delayed_missed")
+        self.assertFalse(missed["data"]["attempted"])
+        self.assertIn("A conditional reaction.", missed["body"])
+        self.assertIn("Condition not met", missed["body"])
+        # When eligible but the roll misses, record an explicit delayed_attempt with odds, roll and conclusion.
+        game["simulation"]["delayed"] = [{
+            "year": game["world"]["year"] + 1, "actor_id": "communities", "trigger": "always", "probability": 1,
+            "report": "Communities pushed for a local audit.", "effects": effects,
+            "envelope": {"limits": dict.fromkeys(adaptive.EFFECT_KEYS, 100)},
+            "project_id": "p", "source_event_id": "old2",
+        }]
+        adaptive.annual_start(game, engine, type("HighRoll", (), {"randint": lambda *a: 80, "gauss": lambda *a: 0})())
+        attempt = game["events"][-1]
+        self.assertEqual(attempt["kind"], "delayed_attempt")
+        self.assertTrue(attempt["data"]["attempted"])
+        self.assertEqual(attempt["data"]["probability"], 1)
+        self.assertEqual(attempt["data"]["roll"], 80)
+        self.assertEqual(attempt["data"]["result"], "DID NOT HAPPEN")
+        self.assertIn("Communities pushed for a local audit.", attempt["body"])
+
+    def test_live_odds_and_delayed_probabilities_never_reach_100(self):
+        game = self.game()
+        context = self.context(game)
+        wire, _ = adaptive.referee_wire_schema(context)
+        self.assertEqual(wire["properties"]["probability"]["maximum"], 95)
+        for branch_name in ("success", "failure"):
+            delayed_prob = wire["properties"][branch_name]["properties"]["delayed"]["items"]["properties"]["probability"]
+            self.assertEqual((delayed_prob["minimum"], delayed_prob["maximum"]), (5, 95))
+        raw = adaptive.demo_referee(game, context["action"], context)
+        raw["success"]["delayed"] = [{
+            "delay_years": 1, "probability": 100, "trigger": "always", "actor_id": None,
+            "effects": dict.fromkeys(adaptive.EFFECT_KEYS, 0), "report": "Follow-on ripple.",
+        }]
+        adaptive.apply_branch(game, engine, context["action"], raw["success"],
+                              context["effect_envelope"], random.Random(1), True, "Major move", 95, 1)
+        self.assertEqual(game["simulation"]["delayed"][-1]["probability"], 95)
 
     def test_private_discovery_is_still_eligible_for_compliance_audit(self):
         game = self.game()
