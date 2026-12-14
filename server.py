@@ -13,6 +13,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
 import engine
+import newspaper
+import readability
 from turn_checkpoint import TurnCheckpoint
 
 ROOT = Path(__file__).resolve().parent
@@ -22,6 +24,7 @@ LOCK = threading.RLock()
 STATE = {"game": None, "busy": False, "phase": "Ready", "error": None, "preview": None,
          "recovery": None}
 CONNECTION = copy.deepcopy(engine.DEFAULT_CONNECTION)
+_SAVE_META_CACHE = {}
 
 
 def write_json(path, obj):
@@ -75,9 +78,44 @@ def load_disk():
         STATE["phase"] = "Interrupted year available — resume when ready"
 
 
+def display_events(events):
+    """Show corrected units on old records without rewriting saves or model context."""
+    by_year = {}
+    by_id = {event["id"]: event for event in events}
+    result = []
+    for event in events:
+        by_year.setdefault(event["year"], []).append(event)
+        data = event.get("data", {})
+        shown = dict(event)
+        for field in ("title", "body", "overview"):
+            if field in event:
+                shown[field] = readability.money_text(event[field], data)
+        if event.get("simple"):
+            shown["simple"] = {k: readability.money_text(v, data) for k, v in event["simple"].items()}
+        if event["kind"] == "summary":
+            shown["data"] = dict(data)
+            if data.get("cliffnotes"):
+                moves, others, _ = engine.cliffnote_sources(by_year[event["year"]])
+                shown["data"]["cliffnotes"] = engine.cliffnote_money(data["cliffnotes"], moves or others)
+            if data.get("newspaper"):
+                edition = dict(data["newspaper"])
+                for section in ("stories", "reactions"):
+                    edition[section] = [
+                        {k: readability.money_text(v, by_id.get(item.get("event_id"), {}).get("data", {}))
+                         if k in ("headline", "body", "simple_headline", "simple_body") else v
+                         for k, v in item.items()} for item in edition.get(section, [])]
+                shown["data"]["newspaper"] = edition
+        result.append(shown)
+    return result
+
+
 def snapshot():
+    visible = dict(STATE)
+    for key in ("game", "preview"):
+        if STATE[key]:
+            visible[key] = {**STATE[key], "events": display_events(STATE[key]["events"])}
     return {
-        **STATE,
+        **visible,
         "connection": {k: v for k, v in CONNECTION.items() if k != "api_key"},
         "has_key": bool(CONNECTION.get("api_key")),
         "presets": engine.PRESETS,
@@ -86,6 +124,42 @@ def snapshot():
         "diary_styles": engine.DIARY_STYLES,
         "diary_voice_policy": engine.DIARY_VOICE_POLICY,
     }
+
+
+def generate_cliffnotes(game_id, year, rewrite=False, game_wide=False):
+    with LOCK:
+        active = STATE["game"]
+        if not active or active["id"] != game_id or active["mode"] != "local":
+            raise ValueError("Select a local-model game first.")
+        if STATE["busy"] or checkpoint_path(active).exists():
+            raise ValueError("Finish the current year before generating Cliffnotes.")
+        game = copy.deepcopy(active)
+        if not game_wide:
+            summary = next((e for e in game["events"] if e["kind"] == "summary" and e["year"] == year), None)
+            if not summary:
+                raise ValueError("Choose a completed year.")
+            data = summary.setdefault("data", {})
+            if data.get("cliffnotes") and not rewrite:
+                return data["cliffnotes"]
+        connection = copy.deepcopy(CONNECTION)
+        phase = STATE["phase"]
+        STATE.update(busy=True, phase="Writing the story so far" if game_wide else f"Writing Cliffnotes for {year}")
+    try:
+        if game_wide:
+            game["game_recap"] = engine.write_game_recap(display_events(game["events"]), connection)
+            overview = game["game_recap"]["overview"]
+        else:
+            overview = engine.write_cliffnotes(game, year, connection)
+            data["cliffnotes"] = overview
+            if game.get("game_recap"):
+                game["game_recap"]["outdated"] = True
+        with LOCK:
+            save_game(game)
+            STATE["game"] = game
+        return overview
+    finally:
+        with LOCK:
+            STATE.update(busy=False, phase=phase)
 
 
 def run_turn(game, connection):
@@ -131,13 +205,41 @@ def run_turn(game, connection):
             STATE.update(busy=False, preview=None)
 
 
+def save_setup(game):
+    """Extract only valid, form-compatible creation settings from a saved game."""
+    raw_initial = game.get("initial") or {}
+    core_keys = ("year", "cash", "base_income", "emissions", "co2", "temperature", "methane")
+    initial = {}
+    for key in engine.CLIMATE_FIELDS:
+        if key in raw_initial and (key in core_keys or raw_initial[key] != engine.INITIAL.get(key)):
+            initial[key] = raw_initial[key]
+    mission = game.get("mission") or {}
+    return {
+        "name": game.get("name", "The long way home"),
+        "ai_name": game.get("ai_name", "GAIA"),
+        "mode": game.get("mode", "local"),
+        "followup_rounds": (game.get("simulation") or {}).get("followup_rounds", 2),
+        "diary_style": game.get("diary_style", "mixed"),
+        "strategy_mode": engine.adaptive.effective_strategy_mode(game),
+        "goals": list(game.get("goals") or ["climate"]),
+        "objective_modifiers": list(game.get("objective_modifiers") or []),
+        "goal_details": game.get("goal_details", ""),
+        "target_year": "" if mission.get("target_year") is None else mission.get("target_year"),
+        "success_criteria": mission.get("criteria", ""),
+        "research_enabled": bool(game.get("research_enabled", True)),
+        "rule_options": {**engine.DEFAULT_RULE_OPTIONS, **(game.get("rule_options") or {})},
+        "rules": game.get("custom_rules", ""),
+        "gm_instructions": game.get("gm_instructions", ""),
+        "initial": initial,
+    }
+
+
 def export_html(game):
     def esc(value):
         return html.escape(str(value))
     entries = []
-    for event in game["events"]:
+    for event in display_events(game["events"]):
         if event["kind"] == "summary":
-            import newspaper
             entries.append(newspaper.export_edition(event, game["events"]))
             continue
         source_link = ""
@@ -209,12 +311,27 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(200, snapshot())
                 if path == "/api/saves":
                     items = []
+                    seen = set()
                     for file in SAVES.glob("*.json"):
                         try:
+                            stat = file.stat()
+                            stamp = (stat.st_mtime_ns, stat.st_size)
+                            key = str(file)
+                            seen.add(key)
+                            cached = _SAVE_META_CACHE.get(key)
+                            if cached and cached[0] == stamp:
+                                items.append(cached[1])
+                                continue
                             g = json.loads(file.read_text("utf-8"))
-                            items.append({"id": g["id"], "name": g["name"], "year": g["world"]["year"], "mode": g["mode"], "modified": file.stat().st_mtime})
-                        except (ValueError, KeyError):
+                            meta = {"id": g["id"], "name": g["name"], "year": g["world"]["year"],
+                                    "mode": g["mode"], "modified": stat.st_mtime}
+                            _SAVE_META_CACHE[key] = (stamp, meta)
+                            items.append(meta)
+                        except (OSError, ValueError, KeyError):
                             continue
+                    for stale in list(_SAVE_META_CACHE):
+                        if stale not in seen:
+                            _SAVE_META_CACHE.pop(stale, None)
                     return self.send(200, sorted(items, key=lambda x: x["modified"], reverse=True))
                 if path in ("/api/export.json", "/api/export.html"):
                     game = STATE["game"]
@@ -251,12 +368,45 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(body, dict):
                 raise ValueError("Expected a JSON object.")
             path = urlparse(self.path).path
+            if path == "/api/cliffnotes":
+                overview = generate_cliffnotes(body.get("id"), body.get("year"), body.get("rewrite") is True,
+                                               game_wide=body.get("scope") == "game")
+                return self.send(200, {"overview": overview})
             if path == "/api/models":
                 with LOCK:
                     connection = {**CONNECTION, **{k: v for k, v in body.items() if k in CONNECTION and k != "api_key"}}
                     if body.get("api_key"):
                         connection["api_key"] = body["api_key"]
                 return self.send(200, {"models": engine.get_models(connection)})
+            if path == "/api/save-setup":
+                game_id = body.get("id", "")
+                if not isinstance(game_id, str) or len(game_id) != 32 or any(c not in "0123456789abcdef" for c in game_id):
+                    raise ValueError("Invalid save ID.")
+                file = SAVES / (game_id + ".json")
+                if not file.exists():
+                    raise ValueError("Save not found.")
+                return self.send(200, save_setup(json.loads(file.read_text("utf-8"))))
+            if path in ("/api/generate-criteria", "/api/generate-setup-field"):
+                with LOCK:
+                    connection = copy.deepcopy(CONNECTION)
+                if path == "/api/generate-criteria":
+                    chunks = engine.open_win_criteria_stream(body, connection)
+                else:
+                    chunks = engine.open_setup_field_stream(body.get("field", ""), body, connection)
+                self.send_response(200)
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("X-Frame-Options", "DENY")
+                self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'")
+                self.end_headers()
+                try:
+                    for piece in chunks:
+                        self.wfile.write(piece.encode("utf-8"))
+                        self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError, OSError):
+                    pass
+                return
             with LOCK:
                 if STATE["busy"]:
                     return self.send(409, {"error": "A year is being simulated. Wait until it finishes."})

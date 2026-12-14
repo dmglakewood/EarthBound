@@ -251,6 +251,10 @@ class GameTests(unittest.TestCase):
         assessment = engine.demo_judge(strategy["proposal"], g)
         responses = iter([event, strategy, assessment, {"summary": "No breaches.", "violations": []}])
         def respond(connection, role, system, payload):
+            if system == engine.CLIFFNOTES_PROMPT:
+                for private in (strategy["diary"], "SECRET_DIARY_123", "SECRET_WORLD_456", "DIRECTOR_ONLY_WEATHER_BRIEF"):
+                    self.assertNotIn(private, json.dumps(payload))
+                return {"overview": ["A new coalition won the election and public support rose."]}
             if system == engine.actor.PLAN_PROMPT:
                 self.assertNotIn("DIRECTOR_ONLY_WEATHER_BRIEF", json.dumps(payload))
                 return {"priority": "Follow up.", "adaptation": "", "next_priority": "", "activities": []}
@@ -303,6 +307,9 @@ class GameTests(unittest.TestCase):
         g = self.game(mode="local", gm_instructions=brief)
         event = {"title": "Heatwave", "report": "A heatwave affects harvests.", "effects": {"food": -2}}
         def respond(connection, role, system, payload):
+            if system == engine.CLIFFNOTES_PROMPT:
+                self.assertNotIn(brief, json.dumps(payload))
+                return {"overview": ["A heatwave hurt harvests and reduced food security."]}
             if system == engine.LOG_OVERVIEW_PROMPT:
                 return {"entries": [{"id": e["id"], "overview": "Brief overview."}
                                     for e in payload["entries"]]}
@@ -325,7 +332,7 @@ class GameTests(unittest.TestCase):
             g = json.loads(json.dumps(g))  # Save/load must not drop the standing prompt.
             g = engine.advance(g, {})
         self.assertEqual(g["turn"], 2)
-        self.assertEqual(sum(c.args[1] == "gm" and c.args[2] != engine.LOG_OVERVIEW_PROMPT
+        self.assertEqual(sum(c.args[1] == "gm" and c.args[2] not in (engine.LOG_OVERVIEW_PROMPT, engine.CLIFFNOTES_PROMPT)
                              for c in mocked.call_args_list), 10)
 
     def test_standing_brief_is_promoted_to_each_gm_system_prompt(self):

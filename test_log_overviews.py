@@ -45,7 +45,7 @@ class LogOverviewTests(unittest.TestCase):
         assessment = engine.demo_judge(engine.clean_proposal(strategy["proposal"], game), game)
         with patch("engine.local_annual_event"), patch("engine.audit_year"), \
                 patch("actor.run_period"), \
-                patch("engine.ask", side_effect=[strategy, assessment]), \
+                patch("engine.ask", side_effect=[strategy, assessment, {"overview": ["The year saw a major effort to address the mandate."]}]), \
                 patch("engine.add_log_overviews") as summarise:
             result = engine.advance(game, {})
         passed = summarise.call_args.args[1]

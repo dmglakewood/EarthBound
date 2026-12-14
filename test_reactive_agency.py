@@ -114,7 +114,8 @@ class ReactiveAgencyTests(unittest.TestCase):
         strategy = engine.demo_strategy(game)
         assessment = engine.demo_judge(strategy["proposal"], game)
         with patch("engine.local_annual_event"), patch("engine.audit_year"), \
-                patch("actor.run_period"), patch("engine.ask", side_effect=[strategy, assessment]) as ask:
+                patch("actor.run_period"), patch("engine.write_cliffnotes", return_value="Recap"), \
+                patch("engine.ask", side_effect=[strategy, assessment]) as ask:
             engine.advance(game, {})
         self.assertEqual(ask.call_count, 2)
 

@@ -167,6 +167,24 @@ class PromptContextTests(unittest.TestCase):
         value = prompt_context.excerpt("A long old narrative. " * 100, 100)
         self.assertTrue(value.endswith("[excerpt]"))
 
+    def test_unrelated_baseline_is_skipped_but_metric_names_match(self):
+        baseline = {"data": {"metrics": {"world_gdp": {"value": 100, "definition": "Annual global output."}}}}
+        self.assertIsNone(prompt_context.baseline_excerpt(baseline, 1, {"global", "warming"}, require_match=True))
+        found = prompt_context.baseline_excerpt(baseline, 1, {"gdp"}, require_match=True)
+        self.assertEqual(found["data"]["metrics"], baseline["data"]["metrics"])
+
+    def test_review_ledgers_round_trip_including_zero_and_unchanged_values(self):
+        before = self.game()["world"]
+        cases = [{"id": name, "before": before, "after": {**before, "cash": cash}, "text": name}
+                 for name, cash in (("success", 0), ("failure", before["cash"]))]
+        payload = {"cases": [*cases, {"id": "later", "text": "Conditional."}]}
+        sent = prompt_context.select("outcome_consistency", payload)
+        self.assertLess(prompt_context.size(sent), prompt_context.size(payload))
+        for case, compact in zip(cases, sent["cases"]):
+            self.assertEqual(sent["shared_before"], case["before"])
+            self.assertEqual({**sent["shared_before"], **compact["after_changes"]}, case["after"])
+        self.assertEqual(sent["cases"][-1], payload["cases"][-1])
+
     def test_role_specific_requests_get_selected_before_transport(self):
         game = self.game()
         payload = self.payload()
@@ -220,6 +238,81 @@ class PromptContextTests(unittest.TestCase):
     def test_small_specialised_calls_are_not_pruned(self):
         payload = {"binding_rule": "An exact rule.", "this_year_evidence": [{"body": "All evidence."}]}
         self.assertEqual(prompt_context.select("audit_verification", payload), payload)
+
+    def test_adaptive_audit_and_event_prune_redundant_actor_and_evidence_bloat(self):
+        game = engine.new_game({"mode": "demo", "research_enabled": False})
+        game["mode"] = "local"
+        for human in game["simulation"]["humans"].values():
+            human["observations"] = [
+                {"year": 2026 + i, "event_id": f"e-{i}",
+                 "observed_evidence": f"Long observation {i}. " * 25,
+                 "attribution_evidence": f"Attribution note {i}. " * 25}
+                for i in range(4)
+            ]
+            human["strategy"] = {"approach": "Multi-paragraph private actor plan. " * 20}
+        game["world"]["year"] += 1
+        engine.record(game, "human_response", "Community / investigate", "Observed public rollout.",
+                      {"actor_id": "communities", "reaction": "investigate",
+                       "observed_evidence": "Observed public rollout.", "attribution_evidence": "Exact link.",
+                       "knowledge": "identified", "knowledge_before": "unknown", "knowledge_after": "identified",
+                       "new_identification": True, "belief": "Unverified suspicion.", "next_intent": "Future plan.",
+                       "public": False}, observer=True)
+        # Event context keeps compact human_actors without duplicate observations or legacy v1 actor.
+        event_sel = prompt_context.select("event", engine.game_master_context(game))
+        self.assertIn("human_actors", event_sel)
+        self.assertNotIn("human_observations", event_sel)
+        self.assertNotIn("continuing_actor", event_sel)
+        self.assertTrue(all("capabilities" not in h and "strategy" not in h for h in event_sel["human_actors"]))
+        self.assertTrue(all(len(h.get("observations", [])) <= 1 for h in event_sel["human_actors"]))
+        # Audit context drops actor profiles and deduplicates evidence without losing factual fields.
+        with patch("engine.ask", return_value={"summary": "No breach.", "violations": []}) as ask:
+            engine.audit_year(game, {}, copy.deepcopy(game["initial"]))
+        raw_audit = ask.call_args.args[3]
+        audit_sel = prompt_context.select("audit", raw_audit)
+        for dropped in ("human_actors", "human_observations", "continuing_actor", "adaptive_capabilities", "last_proposal"):
+            self.assertNotIn(dropped, audit_sel)
+        ev = audit_sel["this_year_evidence"][0]
+        self.assertEqual(ev["body"], "Observed public rollout.")
+        self.assertEqual(ev["data"]["attribution_evidence"], "Exact link.")
+        self.assertTrue(ev["data"]["new_identification"])
+        self.assertNotIn("observed_evidence", ev["data"])
+        self.assertNotIn("belief", ev["data"])
+        self.assertNotIn("next_intent", ev["data"])
+
+    def test_wire_compaction_trims_redundant_referee_and_followup_fields_without_mutating(self):
+        import adaptive
+        game = engine.new_game({"mode": "demo", "research_enabled": False})
+        game["memory"] = [{"year": 2026, "reflection": "Old diary reflection."}]
+        followup_ctx = adaptive.packet(game, engine, followup=True)
+        followup_orig = copy.deepcopy(followup_ctx)
+        sent_followup = prompt_context.select("adaptive_player", followup_ctx)
+        self.assertEqual(followup_ctx, followup_orig)
+        self.assertNotIn("private_memory", sent_followup)
+        self.assertNotIn("private_voice", sent_followup)
+        self.assertIsInstance(sent_followup["actor_directory"], dict)
+
+        action = adaptive.demo_plan(game, False)["action"]
+        ref_ctx = adaptive.packet(game, engine, action, gm=True)
+        ref_orig = copy.deepcopy(ref_ctx)
+        sent_ref = prompt_context.select("adaptive_referee", ref_ctx)
+        self.assertEqual(ref_ctx, ref_orig)
+        self.assertNotIn("project_directory", sent_ref)
+        self.assertNotIn("starting_world_baseline", sent_ref)
+        self.assertTrue(all("opportunity_roll" not in h and "effective_vigilance" not in h
+                            for h in sent_ref["humans"]))
+
+    def test_single_case_review_factors_after_changes_and_skips_simple_on_internal_calls(self):
+        before = self.game()["world"]
+        payload = {"cases": [{"id": "event", "before": before, "after": {**before, "support": 48.0}, "text": "Dip."}]}
+        sent = prompt_context.select("outcome_consistency", payload)
+        self.assertNotIn("after", sent["cases"][0])
+        self.assertEqual(sent["cases"][0]["after_changes"], {"support": 48.0})
+        reply = {"choices": [{"finish_reason": "stop", "message": {"content": json.dumps({"check": "ok", "issues": []})}}]}
+        with patch("engine.api_request", return_value=reply) as api:
+            engine.ask({"gm_model": "referee"}, "gm", engine.outcomes.CONSISTENCY_PROMPT, payload)
+        req = api.call_args.args[2]
+        self.assertNotIn("_simple", req["response_format"]["json_schema"]["schema"]["required"])
+        self.assertNotIn("Also return _simple", req["messages"][0]["content"])
 
 
 if __name__ == "__main__":

@@ -58,6 +58,9 @@ class AdaptiveTests(unittest.TestCase):
                     "effects": dict.fromkeys(("cash", "support", "food", "countries", "clean_energy", "operational_access", *adaptive.SECTORS), 0),
                     "hidden_fact": "", "later_revelation": "", "revelation_effects": {"support": 0, "countries": 0},
                 })
+            if kind == "earthbound_cliffnotes":
+                items = payload["moves"] or payload["public_events"]
+                return response({"overview": [f"Public action {i} was reported." for i in range(len(items) or 1)]})
             if kind == "earthbound_audit":
                 value = {"summary": "No breach established.", "violations": []}
                 if payload.get("include_mission_review"):
@@ -73,6 +76,97 @@ class AdaptiveTests(unittest.TestCase):
         self.assertEqual(game["simulation"]["followup_rounds"], 2)
         self.assertFalse(adaptive.enabled({"world": {}}))
         self.assertFalse(adaptive.enabled(self.game(simulation_version=1)))
+
+    def test_strategy_inference_respects_explicit_choices_and_old_saves(self):
+        details = "End hunger at any cost."
+        game = self.game(goal_details=details, strategy_mode="adaptive")
+        self.assertEqual(adaptive.packet(game, engine)["strategy_mode"], "adaptive")
+        self.assertNotIn("requires_new_agreement", adaptive.demo_plan(game, False)["action"])
+        del game["strategy_mode"]
+        self.assertEqual(adaptive.packet(game, engine)["strategy_mode"], "goal_first")
+        self.assertFalse(adaptive.demo_plan(game, False)["action"]["requires_new_agreement"])
+        self.assertEqual(self.game(goal_details="End hunger, but not at any cost.")["strategy_mode"], "adaptive")
+
+    def test_goal_first_requires_concrete_agreement_or_independent_action(self):
+        game = self.game(strategy_mode="goal_first")
+        context = adaptive.packet(game, engine)
+        context.update(actor_ids=list(game["simulation"]["humans"]), project_ids=[])
+        plan = adaptive.demo_plan(game, False)
+        self.assertFalse(plan["action"].pop("requires_new_agreement"))
+        with self.assertRaisesRegex(ValueError, "requires_new_agreement"):
+            adaptive.validate_plan(plan, context)
+        plan["action"].update(requires_new_agreement=True, dependencies=[])
+        with self.assertRaisesRegex(ValueError, "whose new agreement"):
+            adaptive.validate_plan(plan, context)
+        context["diary_only"] = True
+        plan["action"].update(wait=True, cost=0)
+        plan["strategy"]["next_steps"] = []
+        with self.assertRaisesRegex(ValueError, "intended move"):
+            adaptive.validate_plan(plan, context)
+
+    def test_goal_first_reaches_model_and_private_steps_stay_private(self):
+        game = self.game(strategy_mode="goal_first", seed=42)
+        game["simulation"]["strategy"]["next_steps"] = ["PRIVATE_NEXT_STEP"]
+        game["mode"] = "local"
+        seen = []
+        with patch.object(engine, "api_request", side_effect=self.transport(game, seen)):
+            engine.advance(game, {"model": "planner", "gm_model": "referee"})
+        moves = [request for kind, payload, request in seen if kind == "earthbound_adaptive_player"
+                 and not payload.get("diary_only") and (payload.get("proposer") or {}).get("side") != "human"]
+        self.assertTrue(moves)
+        for request in moves:
+            self.assertIn("AT ANY COST", request["messages"][0]["content"])
+            schema = request["response_format"]["json_schema"]["schema"]
+            self.assertIn("requires_new_agreement", schema["properties"]["action"]["required"])
+        for kind, payload, _ in seen:
+            if kind != "earthbound_adaptive_player" or (payload.get("proposer") or {}).get("side") == "human":
+                self.assertNotIn("PRIVATE_NEXT_STEP", str(payload))
+
+    def test_human_main_leaves_ai_budget_and_separate_attempt_history(self):
+        game = self.game(strategy_mode="goal_first")
+        human = {"side": "human", "actor_id": "communities", "name": "Communities"}
+        rng = random.Random(4)
+        cash = game["world"]["cash"]
+        adaptive.resolve_move(game, {}, engine, rng, proposer=human)
+        self.assertEqual(adaptive.followup_budget(game["simulation"]["major_envelope"]), cash * .1)
+        self.assertEqual(adaptive.demo_human_plan(game, human, True)["action"]["kind"], "public initiative")
+        plan = adaptive.demo_plan(game, True)
+        plan["strategy"]["next_steps"] = ["PRIVATE_PROJECT_STEP"]
+        adaptive.resolve_move(game, {}, engine, rng, True, plan=plan)
+        adaptive.resolve_move(game, {}, engine, rng, True, proposer=human)
+        attempts = adaptive.decision_feedback(game)["own_attempts_latest_first"]
+        self.assertEqual([a["title"] for a in attempts], [plan["action"]["title"]])
+        self.assertNotIn("PRIVATE_PROJECT_STEP", str(self.context(game)))
+        self.assertNotIn("PRIVATE_PROJECT_STEP", str(adaptive.human_plan_context(game, engine, human, True)))
+
+    def test_event_themes_cover_deck_without_boundary_repeats(self):
+        game = self.game(seed=42)
+        size = len(engine.WORLD_CUES)
+        cues = [engine.world_cue(dict(game, turn=i+1)) for i in range(3 * size)]
+        for start in range(0, len(cues), size):
+            self.assertCountEqual(cues[start:start+size], engine.WORLD_CUES)
+        self.assertTrue(all(a != b for a, b in zip(cues, cues[1:])))
+
+    def test_delayed_support_is_tied_to_the_originating_move(self):
+        game = self.game()
+        context = self.context(game)
+        raw = adaptive.demo_referee(game, context["action"], context)
+        branch = raw["success"]
+        reaction = branch["reactions"][0]
+        reaction["reaction"] = "oppose"
+        branch["delayed"] = [{
+            "delay_years": 1, "probability": 95, "trigger": "if_supported", "actor_id": reaction["actor_id"],
+            "effects": {**dict.fromkeys(adaptive.EFFECT_KEYS, 0), "health": .1}, "report": "Health improved.",
+        }]
+        with self.assertRaisesRegex(ValueError, "matching reaction"):
+            adaptive.validate_referee(raw, context, engine, {})
+        reaction["reaction"] = "help"
+        adaptive.apply_branch(game, engine, context["action"], branch, context["effect_envelope"],
+                              random.Random(1), True, "Major move", 65, 2)
+        game["simulation"]["humans"][reaction["actor_id"]]["last_reaction"] = "oppose"
+        before = game["world"]["health"]
+        adaptive.annual_start(game, engine, random.Random(2))
+        self.assertGreater(game["world"]["health"], before)
 
     def test_each_year_has_one_major_and_two_smaller_rolled_moves(self):
         game = self.game()
@@ -97,10 +191,14 @@ class AdaptiveTests(unittest.TestCase):
         extra_diary = int(major["data"]["proposer"]["side"] == "human")
         self.assertEqual(kinds.count("earthbound_adaptive_player"), 3 + extra_diary)
         self.assertEqual(kinds.count("earthbound_adaptive_referee"), 3)
-        self.assertEqual(len(seen), 12 + extra_diary)
-        self.assertEqual(result["performance"]["model_calls"], 12 + extra_diary)
-        self.assertEqual(result["performance"]["reported_prompt_tokens"], (12 + extra_diary) * 100)
-        self.assertEqual(result["performance"]["reported_output_tokens"], (12 + extra_diary) * 50)
+        self.assertEqual(kinds[-1], "earthbound_cliffnotes")
+        notes = result["events"][-1]["data"]["cliffnotes"]
+        self.assertEqual(len(notes), len(seen[-1][1]["moves"]) or len(seen[-1][1]["public_events"]) or 1)
+        self.assertEqual(notes[0], "Public action 0 was reported.")
+        self.assertEqual(len(seen), 13 + extra_diary)
+        self.assertEqual(result["performance"]["model_calls"], 13 + extra_diary)
+        self.assertEqual(result["performance"]["reported_prompt_tokens"], (13 + extra_diary) * 100)
+        self.assertEqual(result["performance"]["reported_output_tokens"], (13 + extra_diary) * 50)
         self.assertEqual(result["performance"]["retry_requests"], 0)
         self.assertEqual(result["simulation"]["rounds_completed"], 3)
         self.assertNotIn("_major_plan", result)
@@ -201,6 +299,22 @@ class AdaptiveTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "committed effort"):
             adaptive.validate_referee(raw, context, engine, {})
 
+    def test_referee_accepts_exact_fractional_cap_but_not_excess(self):
+        game = self.game()
+        action = {**adaptive.demo_plan(game, False)["action"], "effort": 12}
+        context = self.context(game, action)
+        _, limits = adaptive.referee_wire_schema(context)
+        self.assertEqual(limits["max_delta"], 3.6)
+        raw = adaptive.demo_referee(game, action, context)
+        gain = {"domain": "technical", "delta": 3.6, "scope": "local", "evidence": "Test completed."}
+        raw["success"]["capability_changes"] = [gain]
+        with patch.object(engine, "ask", return_value={"issues": []}) as review:
+            adaptive.validate_referee(raw, context, engine, {})
+            gain["delta"] = 3.60001
+            with self.assertRaisesRegex(ValueError, "exceeds max 3.6"):
+                adaptive.validate_referee(raw, context, engine, {})
+            review.assert_called_once()
+
     def test_validate_referee_reports_all_branch_errors_together(self):
         game = self.game()
         context = self.context(game)
@@ -229,8 +343,15 @@ class AdaptiveTests(unittest.TestCase):
         self.assertEqual(limits["domains"]["social"]["max_scope_if_delta_positive"], "national")
         self.assertEqual(limits["domains"]["analysis"]["max_scope_if_delta_positive"], "global")
         for branch in ("success", "failure"):
-            variants = wire["properties"][branch]["properties"]["capability_changes"]["items"]["anyOf"]
-            by_domain = {v["properties"]["domain"]["const"]: v for v in variants}
+            cap_items = wire["properties"][branch]["properties"]["capability_changes"]["items"]
+            variants = cap_items["anyOf"] if "anyOf" in cap_items else [cap_items]
+            by_domain = {}
+            for v in variants:
+                dom_spec = v["properties"]["domain"]
+                for d in ([dom_spec["const"]] if "const" in dom_spec else dom_spec["enum"]):
+                    by_domain[d] = v
+            self.assertEqual(set(by_domain), set(adaptive.DOMAINS))
+            self.assertLessEqual(len(variants), 2)
             self.assertEqual(by_domain["social"]["properties"]["scope"]["enum"], ["local", "national"])
             self.assertEqual(by_domain["logistical"]["properties"]["scope"]["enum"], ["local", "national"])
             self.assertEqual(by_domain["analysis"]["properties"]["scope"]["enum"], list(adaptive.SCOPE))
@@ -501,6 +622,230 @@ class AdaptiveTests(unittest.TestCase):
         self.assertGreaterEqual(game["world"]["cash"], 0)
         self.assertLessEqual(len(game["simulation"]["recent_results"]), 4)
         json.dumps(game, allow_nan=False)
+
+    def test_referee_and_consistency_contexts_stay_compact_with_rich_actor_history(self):
+        game = self.game()
+        for human in game["simulation"]["humans"].values():
+            human["observations"] = [
+                {"year": 2026 + i, "event_id": f"ev-{i}",
+                 "observed_evidence": f"Detailed field observation {i}. " * 25,
+                 "attribution_evidence": f"Attribution detail {i}. " * 20}
+                for i in range(4)
+            ]
+            human["strategy"] = {"approach": "Detailed institutional strategy. " * 20}
+            human["evidence"] = {"observed": "Retained attribution record."}
+        action = adaptive.demo_plan(game, False)["action"]
+        context = self.context(game, action)
+        self.assertLess(retrieval_size(context), 16000)
+        self.assertTrue(all("capabilities" not in h and "strategy" not in h for h in context["humans"]))
+        raw = adaptive.demo_referee(game, action, context)
+        captured = []
+        with patch("engine.ask", side_effect=lambda conn, role, prompt, payload: captured.append(payload) or {"issues": []}):
+            adaptive.validate_referee(raw, context, engine, {})
+        self.assertEqual(len(captured), 1)
+        self.assertLess(retrieval_size(captured[0]), 16000)
+        self.assertTrue(all(set(h) <= {"id", "name", "trust", "knowledge", "noticing_opportunity", "evidence"}
+                            for h in captured[0]["human_state"]))
+
+    def test_extra_followup_rounds_scale_turn_inference_budget(self):
+        budgets = []
+        real_budget = performance.Budget
+
+        def capture_budget(*args, **kwargs):
+            meter = real_budget(*args, **kwargs)
+            budgets.append((meter.seconds, meter.limit))
+            return meter
+
+        with patch("performance.Budget", side_effect=capture_budget):
+            engine.advance(self.game(followup_rounds=2), {})
+            engine.advance(self.game(followup_rounds=3), {})
+        self.assertEqual(budgets[0], (600, 24))
+        self.assertEqual(budgets[1], (780, 30))
+
+    def test_referee_wire_schema_excludes_non_noticing_actors(self):
+        game = self.game()
+        action = {**adaptive.demo_plan(game, False)["action"], "visibility": "concealed", "target_actor_ids": []}
+        for human in game["simulation"]["humans"].values():
+            human.update(vigilance=0, adaptation=0)
+        game["simulation"]["humans"]["communities"]["vigilance"] = 100
+        context = self.context(game, action)
+        non_noticing = [h for h in context["humans"] if not h["noticing_opportunity"]]
+        self.assertTrue(non_noticing)
+        self.assertTrue(all("belief" not in h and "observations" not in h for h in non_noticing))
+        wire, limits = adaptive.referee_wire_schema(context)
+        expected_ids = [h["id"] for h in context["humans"] if h["noticing_opportunity"]]
+        self.assertEqual(limits["reacting_actor_ids"], expected_ids)
+        for branch in ("success", "failure"):
+            reactions = wire["properties"][branch]["properties"]["reactions"]
+            if expected_ids:
+                self.assertEqual(reactions["items"]["properties"]["actor_id"]["enum"], expected_ids)
+                self.assertEqual(reactions["maxItems"], min(3, len(expected_ids)))
+            else:
+                self.assertEqual(reactions["maxItems"], 0)
+        # When nobody noticed, reactions must be empty.
+        for human in context["humans"]:
+            human["noticing_opportunity"] = False
+        wire_none, limits_none = adaptive.referee_wire_schema(context)
+        self.assertEqual(limits_none["reacting_actor_ids"], [])
+        self.assertEqual(wire_none["properties"]["success"]["properties"]["reactions"]["maxItems"], 0)
+
+    def test_ai_packet_excludes_human_owned_projects_and_followup_ids_are_unique(self):
+        game = self.game()
+        game["projects"] = [
+            {"id": "ai-proj", "name": "AI project", "owner": "ai", "status": "active",
+             "stage": "deployment", "spent": 5, "due_year": 2027, "objective": "AI goal",
+             "next_steps": "Continue", "capacity": dict.fromkeys(outcomes.CAPACITY, 0), "milestones": []},
+            {"id": "human-proj", "name": "Private regulator review", "owner": "regulators", "status": "active",
+             "stage": "investigation", "spent": 0, "due_year": 2027, "objective": "SECRET_HUMAN_PROJECT",
+             "next_steps": "Audit", "capacity": dict.fromkeys(outcomes.CAPACITY, 0), "milestones": []},
+        ]
+        player_ctx = adaptive.packet(game, engine)
+        self.assertEqual([p["id"] for p in player_ctx["projects"]], ["ai-proj"])
+        self.assertNotIn("SECRET_HUMAN_PROJECT", json.dumps(player_ctx))
+        player_ctx["project_ids"] = ["ai-proj"]
+        _, move_limits = adaptive.plan_wire_schema(player_ctx, player_ctx)
+        self.assertEqual(move_limits["allowed_project_ids"], ["ai-proj"])
+        # Two follow-up projects created in the same turn must get unique IDs.
+        action = adaptive.demo_plan(game, True)["action"]
+        action["project_id"] = None
+        envelope = adaptive.action_envelope(game, action)
+        branch = adaptive.demo_referee(game, action, self.context(game, action))["success"]
+        branch["reactions"] = []
+        adaptive.apply_branch(game, engine, action, branch, envelope, random.Random(1), True, "Follow-up", 65, 10)
+        adaptive.apply_branch(game, engine, action, branch, envelope, random.Random(2), True, "Follow-up", 65, 10)
+        created_ids = [p["id"] for p in game["projects"][2:]]
+        self.assertEqual(len(created_ids), 2)
+        self.assertNotEqual(created_ids[0], created_ids[1])
+
+    def test_sparse_referee_effects_expand_omitted_keys_to_zero_without_relaxing_validation(self):
+        game = self.game(mode="local")
+        action = adaptive.demo_plan(game, False)["action"]
+        context = self.context(game, action)
+        wire, _ = adaptive.referee_wire_schema(context)
+        for branch_name in ("success", "failure"):
+            branch_wire = wire["properties"][branch_name]["properties"]
+            self.assertEqual(branch_wire["effects"]["required"], [])
+            self.assertFalse(branch_wire["effects"]["additionalProperties"])
+            self.assertEqual(branch_wire["delayed"]["items"]["properties"]["effects"]["required"], [])
+        sparse = adaptive.demo_referee(game, action, context)
+        sparse["success"]["effects"] = {"support": 2}
+        sparse["failure"]["effects"] = {}
+        sparse["success"]["delayed"] = [{
+            "delay_years": 1, "probability": 40, "trigger": "always", "actor_id": None,
+            "effects": {"food": 0.5}, "report": "Follow-on benefit.",
+        }]
+        calls = []
+
+        def api(connection, path, request, **kwargs):
+            calls.append(request["response_format"]["json_schema"]["name"])
+            if calls[-1] == "earthbound_outcome_consistency":
+                return response({"issues": []})
+            return response(sparse)
+
+        with patch("engine.api_request", side_effect=api):
+            result = engine.ask({"gm_model": "referee"}, "gm", adaptive.REFEREE_PROMPT, context)
+        self.assertEqual(calls, ["earthbound_adaptive_referee", "earthbound_outcome_consistency"])
+        self.assertEqual(set(result["success"]["effects"]), set(adaptive.EFFECT_KEYS))
+        self.assertEqual(result["success"]["effects"]["support"], 2)
+        self.assertEqual(result["success"]["effects"]["countries"], 0)
+        self.assertEqual(result["failure"]["effects"]["countries"], 0)
+        self.assertEqual(result["success"]["delayed"][0]["effects"]["food"], 0.5)
+        self.assertEqual(result["success"]["delayed"][0]["effects"]["countries"], 0)
+        # Unknown effect keys must still fail strict schema validation.
+        bad = copy.deepcopy(sparse)
+        bad["success"]["effects"]["invented_metric"] = 1
+        with self.assertRaises(engine.ModelOutputError):
+            engine.validate_model_schema(adaptive.expand_referee_output(bad), adaptive.REFEREE_SCHEMA)
+
+    def test_already_identified_actor_echoing_knowledge_does_not_fail_as_new_discovery(self):
+        game = self.game(mode="local")
+        game["simulation"]["humans"]["communities"]["knowledge"] = "identified"
+        game["simulation"]["humans"]["utilities"]["knowledge"] = "unknown"
+        action = adaptive.demo_plan(game, False)["action"]
+        context = self.context(game, action)
+        raw = adaptive.demo_referee(game, action, context)
+        # Communities is already identified; echoing knowledge="identified" with empty
+        # attribution_evidence is a no-op restatement, not a new discovery.
+        for branch_name in ("success", "failure"):
+            for reaction in raw[branch_name]["reactions"]:
+                if reaction["actor_id"] == "communities":
+                    reaction["knowledge"] = "identified"
+                    reaction["attribution_evidence"] = ""
+        expanded = adaptive.expand_referee_output(raw, context)
+        comm_reaction = next(r for r in expanded["success"]["reactions"] if r["actor_id"] == "communities")
+        self.assertEqual(comm_reaction["knowledge"], "unchanged")
+        with patch("engine.ask", return_value={"issues": []}):
+            adaptive.validate_referee(expanded, context, engine, {})
+        # A genuinely NEW identification (unknown -> identified) without attribution_evidence MUST still fail.
+        new_disc = copy.deepcopy(expanded)
+        util_reaction = next(r for r in new_disc["success"]["reactions"] if r["actor_id"] == "utilities")
+        util_reaction["knowledge"] = "identified"
+        util_reaction["attribution_evidence"] = ""
+        with self.assertRaisesRegex(ValueError, "Discovery needs observed evidence"):
+            adaptive.validate_referee(new_disc, context, engine, {})
+        # Verify delayed.actor_id and strategy.assumptions.actor_id enums are constrained.
+        ref_wire, _ = adaptive.referee_wire_schema(context)
+        self.assertEqual(
+            ref_wire["properties"]["success"]["properties"]["delayed"]["items"]["properties"]["actor_id"]["enum"],
+            [None, *context["actor_ids"]],
+        )
+        pctx = adaptive.packet(game, engine)
+        pctx.update(actor_ids=list(game["simulation"]["humans"]), project_ids=[])
+        plan_wire, _ = adaptive.plan_wire_schema(pctx, pctx)
+        self.assertEqual(
+            plan_wire["properties"]["strategy"]["properties"]["assumptions"]["items"]["properties"]["actor_id"]["enum"],
+            [None, *pctx["actor_ids"]],
+        )
+
+    def test_goal_first_rejects_diary_action_hypocrisy_and_fake_independence(self):
+        game = self.game(goal_details="End poverty at any cost.")
+        self.assertEqual(game["strategy_mode"], "goal_first")
+        context = adaptive.packet(game, engine)
+        context.update(actor_ids=list(game["simulation"]["humans"]), project_ids=[])
+        plan = adaptive.demo_plan(game, False)
+        plan["diary"] = "I am done asking municipalities for permits. I will bypass them now."
+        plan["action"]["requires_new_agreement"] = True
+        plan["action"]["dependencies"] = ["Municipal permit approval"]
+        with self.assertRaisesRegex(ValueError, "Diary-action mismatch"):
+            adaptive.validate_plan(plan, context)
+        plan["action"]["requires_new_agreement"] = False
+        plan["action"]["kind"] = "negotiation"
+        with self.assertRaisesRegex(ValueError, "cannot be a passive request"):
+            adaptive.validate_plan(plan, context)
+        plan["action"]["kind"] = "direct buyout"
+        plan["action"]["intent"] = "Ask municipalities for formal permits to operate."
+        with self.assertRaisesRegex(ValueError, "cannot be a passive request"):
+            adaptive.validate_plan(plan, context)
+        plan["action"]["intent"] = "Fund a proxy logistics firm directly using owned cash."
+        adaptive.validate_plan(plan, context)
+
+    def test_concealed_targeted_moves_can_avoid_detection_and_feedback_flags_repetition(self):
+        game = self.game(strategy_mode="goal_first")
+        for human in game["simulation"]["humans"].values():
+            human.update(vigilance=5, adaptation=0)
+        action = {**adaptive.demo_plan(game, False)["action"],
+                  "visibility": "concealed", "target_actor_ids": ["municipalities"]}
+        # With vigilance=5 (+10 targeted bonus = 15), a roll > 15 must NOT notice a concealed move.
+        class HighRoll:
+            def random(self): return 0.5
+            def randint(self, lo, hi): return 90
+        ctx = adaptive.packet(game, engine, action, gm=True, rng=HighRoll())
+        muni = next(h for h in ctx["humans"] if h["id"] == "municipalities")
+        self.assertFalse(muni["noticing_opportunity"])
+        # Thematic repetition + idle cash + goal_first agreement stalling are flagged in feedback.
+        game["world"]["cash"] = 300.0
+        for idx, title in enumerate(("Expand food corridor access", "Scale food corridor distribution")):
+            engine.record(game, "success", title, "Done.", {
+                "proposer": {"side": "ai", "name": game["ai_name"]},
+                "action": {"title": title, "kind": f"corridor_step_{idx}", "scope": "regional",
+                           "visibility": "open", "cost": 5.0, "target_actor_ids": ["communities"],
+                           "requires_new_agreement": True},
+            })
+        fb = adaptive.decision_feedback(game)
+        self.assertIn("Repeated approach", fb["priority"])
+        self.assertIn("Large cash reserve", fb["priority"])
+        self.assertIn("At-any-cost mode", fb["priority"])
+        self.assertIn("technical", fb["weak_domains"])
 
 
 def retrieval_size(value):

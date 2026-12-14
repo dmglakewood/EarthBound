@@ -2,6 +2,7 @@
 import copy
 import math
 import outcomes
+import readability
 
 
 def obj(fields):
@@ -252,10 +253,10 @@ def demo_resolution(plan, game):
 
 
 def update_knowledge(faction, knowledge, observed, attribution, year):
-    validate_knowledge(knowledge, observed, attribution)
     before = faction["knowledge"]
     ranks = {"unknown": 0, "unaware": 0, "suspects": 1, "identified": 2}
     if knowledge != "unchanged" and ranks[knowledge] > ranks[before]:
+        validate_knowledge(knowledge, observed, attribution)
         faction["knowledge"] = knowledge
         faction["evidence"] = {"observed": observed, "attribution": attribution, "year": year}
     return before
@@ -310,14 +311,17 @@ def run_period(game, connection, period, *, ask, visible_context, gm_context, re
                        "new_identification": before != "identified" and faction["knowledge"] == "identified",
                    })
     record(game, "agenda", f"{period} / continuing priorities", raw["priority"],
-           {"adaptation": raw["adaptation"], "next_priority": raw["next_priority"],
-            "note": "Intentions, not accomplished outcomes. Routine work is resolved without a milestone roll."})
+            {"adaptation": raw["adaptation"], "next_priority": raw["next_priority"],
+             "_simple": raw.get("_simple", {"summary": "", "fields": []}),
+             "note": "Intentions, not accomplished outcomes. Routine work is resolved without a milestone roll."},
+           simple=readability.presentation(raw, body="priority"))
     for item in sorted(items, key=lambda entry: entry["index"]):
         task = executable[int(item["index"])]
         if item["scope"] == "requires_major":
             record(game, "activity_deferred", f"{period} / major assessment needed", item["report"],
-                   {"task": task, "remaining_obstacle": item["remaining_obstacle"],
-                    "note": "Nothing executed or spent; bring this to a future major proposal."})
+                    {"task": task, "remaining_obstacle": item["remaining_obstacle"],
+                     "note": "Nothing executed or spent; bring this to a future major proposal."},
+                   simple=readability.presentation(item, body="report"))
             state["recent_activity"].append({
                 "year": game["world"]["year"], "period": period, "task": task,
                 "outcome": "deferred", "remaining_obstacle": item["remaining_obstacle"]})
@@ -342,15 +346,15 @@ def run_period(game, connection, period, *, ask, visible_context, gm_context, re
                            "task": task, "outcome": item["outcome"], "effects": effects,
                            "remaining_obstacle": item["remaining_obstacle"],
                             "knowledge_note": "Visible to the observer and strategist; not automatically public knowledge.",
-                        }, overview=outcomes.overview(effects))
+                        }, overview=outcomes.overview(effects), simple=readability.presentation(item, body="report"))
         record(game, "human_response", f"{faction['name']} / {item['reaction']}",
                item["reaction_reason"], {
                    "activity_event_id": event["id"], "faction": task["faction"],
                    "knowledge_before": before, "knowledge_after": faction["knowledge"],
                    "observed_evidence": observed, "attribution_evidence": attribution,
                     "trust_change": faction["trust"] - trust_before,
-                   "new_identification": before != "identified" and faction["knowledge"] == "identified",
-               })
+                    "new_identification": before != "identified" and faction["knowledge"] == "identified",
+                }, simple=readability.presentation(item, body="reaction_reason"))
         state["recent_activity"].append({
             "year": w["year"], "period": period, "task": task, "outcome": item["outcome"],
             "remaining_obstacle": item["remaining_obstacle"], "reaction": item["reaction"]})

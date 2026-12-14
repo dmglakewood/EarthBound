@@ -38,18 +38,50 @@
       <div class="run-controls"><span id="phase" class="phase" role="status">Ready</span><button id="autoButton" class="secondary" disabled>▷ Run 5 years</button><button id="autoTenButton" class="secondary" disabled>▷ Run 10 years</button><button id="advanceButton" class="primary" disabled>Next year <span>↗</span></button></div>
     </section>
     <div id="error" class="error hidden" role="alert"></div>
+    <div id="liveYear" class="hidden">
+      <span class="story-spinner" aria-hidden="true"></span>
+      <div><strong id="livePhase"></strong><div id="liveLatest"></div></div>
+      <button class="text-button" id="liveStory">Follow live ↓</button>
+    </div>
     <div id="demoNotice" class="notice hidden">DEMO MODE <span>Using scripted sample moves (no local AI). Start a Local AI game to use Strata.</span></div>
+
+    <section id="briefing" class="hidden" aria-label="Year in review">
+      <div class="brief-head">
+        <div class="brief-nav">
+          <button id="briefPrev" aria-label="Previous year in review">‹</button>
+          <select id="briefYear" aria-label="Year in review"></select>
+          <button id="briefNext" aria-label="Next year in review">›</button>
+        </div>
+        <button class="text-button" id="briefStory">Read this year’s story ↓</button>
+      </div>
+      <div id="yearRoles" aria-label="Year breakdown"></div>
+      <div id="budgetBreakdown" class="hidden"></div>
+      <div class="brief-grid">
+        <div class="brief-trend">
+          <div class="eyebrow">WORLD TREND</div>
+          <select id="briefMetric" aria-label="Indicator to track"></select>
+          <div id="briefValue" aria-live="polite"></div>
+          <svg id="chart" viewBox="0 0 400 120" role="img"></svg>
+          <div id="briefInsight"></div>
+        </div>
+        <div class="brief-actions">
+          <div class="moves-head"><h3 id="briefCount"></h3><button class="text-button hidden" id="allMoves">Show all moves</button></div>
+          <div id="briefMoves"></div>
+        </div>
+      </div>
+    </section>
 
     <details class="how-it-works">
       <summary>How each year works (4 simple steps)</summary>
       <div class="steps-grid">
-        <div><strong>1. World news</strong><p>Something happens in the world — weather, politics, donors, or pushback.</p></div>
-        <div><strong>2. Both sides get a turn</strong><p>Each proposal is a 50/50 draw: AI or people and governments. After two in a row, the other side goes next.</p></div>
+        <div><strong>1. World shocks &amp; news</strong><p>The game master rolls d100 for unpredictable scenarios (storms, drought, recessions, pandemics, and more), then sets the year’s world news.</p></div>
+        <div><strong>2. Who acts?</strong><p>Each move is a 50/50 draw: AI or humans. After two in a row, the other side goes next. The AI still writes a diary even when humans lead.</p></div>
         <div><strong>3. Dice roll &amp; reactions</strong><p>A referee sets realistic odds, rolls 1–100, applies the results, and people react.</p></div>
         <div><strong>4. Year-end wrap-up</strong><p>Rules are checked for breaches, goal progress is judged, and the yearly newspaper prints.</p></div>
       </div>
     </details>
 
+    <div id="currentHeading" class="eyebrow hidden"></div>
     <section id="metrics" class="metrics" aria-label="World indicators"></section>
     <section id="impactLedger" class="impact-ledger" aria-label="Additional tracked impacts"></section>
 
@@ -58,13 +90,20 @@
         <div id="storyLoading" class="story-loading hidden" role="status" aria-live="polite"><span class="story-spinner" aria-hidden="true"></span><span id="storyLoadingText">Working on the next year…</span></div>
         <div class="record-tabs" role="tablist" aria-label="Player records">
           <button id="tab-story" role="tab" aria-selected="true" aria-controls="recordPanel" data-record-tab="story">The Story</button>
+          <button id="tab-cliffnotes" role="tab" aria-selected="false" aria-controls="recordPanel" tabindex="-1" data-record-tab="cliffnotes">Cliffnotes</button>
           <button id="tab-diary" role="tab" aria-selected="false" aria-controls="recordPanel" tabindex="-1" data-record-tab="diary">AI Diary</button>
-          <button id="tab-ledger" role="tab" aria-selected="false" aria-controls="recordPanel" tabindex="-1" data-record-tab="ledger">Money</button>
+          <button id="tab-ledger" role="tab" aria-selected="false" aria-controls="recordPanel" tabindex="-1" data-record-tab="ledger">AI budget</button>
           <button id="tab-proposals" role="tab" aria-selected="false" aria-controls="recordPanel" tabindex="-1" data-record-tab="proposals">Plans</button>
         </div>
         <div id="recordPanel" role="tabpanel" aria-labelledby="tab-story">
         <div class="section-heading"><div><div class="eyebrow" id="recordEyebrow">YEAR BY YEAR</div><h2><span id="recordTitle">The unfolding story</span> <span id="entryCount"></span></h2></div><div class="export-actions"><a href="/api/export.html" id="htmlExport" class="small-link">Export story ↗</a><a href="/api/export.json" id="jsonExport" class="small-link">JSON ↓</a></div></div>
         <p id="recordDescription" class="record-description hidden"></p>
+        <section id="gameRecap" class="year-notes hidden" aria-labelledby="gameRecapTitle">
+          <header><h3 id="gameRecapTitle">The story so far</h3><span id="gameRecapRange"></span></header>
+          <p id="gameRecapText" class="year-overview" aria-live="polite"></p>
+          <footer><span id="gameRecapStatus"></span><button id="gameRecapButton" class="secondary">Generate overview</button></footer>
+        </section>
+        <div class="reading-controls"><label class="simple-mode-toggle"><input type="checkbox" id="simpleMode" checked> Simple mode</label><span id="readingModeNote">Short, plain-English versions. Older entries may only have full text.</span></div>
         <div id="financialOverview" class="financial-overview hidden"></div>
         <div class="journal-tools">
           <label class="search"><span>⌕</span><input id="search" type="search" placeholder="Search the story…" aria-label="Search journal"></label>
@@ -79,8 +118,7 @@
       <aside>
         <section class="side-card mandate"><div class="eyebrow">THE GOAL</div><h3>Goal &amp; rules</h3><p id="goalText">Pick a goal and rules, then watch what your AI tries.</p><details><summary>Rules the AI must follow</summary><p id="rulesText">Create a game to set its rules.</p></details><details><summary>Game-master notes (hidden from AI)</summary><p id="gmInstructionsText">No extra game-master notes.</p><p class="footnote">Sent to the referee and world-event AI each year, never to your AI player.</p></details></section>
         <section class="side-card"><div class="section-heading compact"><h3>Active projects</h3><span id="projectCount" class="count">0</span></div><div id="projects" class="project-list"><p class="muted">Projects, companies, and programmes will appear here.</p></div></section>
-        <section class="side-card actor-card"><div class="eyebrow">CURRENT STRATEGY</div><h3>AI strengths &amp; people</h3><p id="actorStatus" class="footnote"></p><div id="actorAgenda"></div><details><summary>People &amp; groups (trust and awareness)</summary><div id="humanRelationships"></div></details></section>
-        <section class="side-card chart-card"><div class="eyebrow">TREND</div><h3>Yearly CO₂ emissions</h3><svg id="chart" viewBox="0 0 300 110" role="img" aria-label="Annual CO2 emissions trend"></svg><div class="chart-labels"><span id="chartStart">2026</span><span>Gt CO₂ / year (lower is better)</span><span id="chartEnd">—</span></div></section>
+        <section class="side-card actor-card"><div class="eyebrow">CURRENT STRATEGY</div><h3>AI strengths &amp; people</h3><p id="actorStatus" class="footnote"></p><div id="actorAgenda"></div><details><summary>People &amp; groups</summary><div id="humanRelationships"></div></details></section>
         <section class="side-card saves-card"><h3>Saved games</h3><div id="saves"></div></section>
         <section class="side-card compact-card"><details><summary>Real-world facts &amp; starting data</summary><p id="researchStatus" class="footnote">Optional World Bank lookups.</p><div id="researchFacts"></div><div class="sub-divider"></div><p id="baselineStatus" class="footnote">Starting world snapshot.</p><div id="baselineSummary"></div><details class="baseline-details"><summary>All starting figures &amp; dates</summary><div id="baselineDetails"></div></details></details></section>
         <section class="side-card compact-card"><details><summary>AI speed &amp; technical info</summary><p id="performanceStatus" class="footnote">Turn speed and model call details appear after a year finishes.</p><details><summary>Detailed timings &amp; tokens</summary><div id="performanceDetails"></div></details></details></section>
@@ -94,6 +132,7 @@
     <form id="setupForm">
       <div class="dialog-head"><div><div class="eyebrow">NEW GAME</div><h2>Set up your world.</h2></div><button type="button" class="close" data-close="setupDialog" aria-label="Close">×</button></div>
       <p class="muted">Choose a goal, a personality, and the rules. Your AI decides how to play.</p>
+      <label class="setup-template-field">Copy settings from a previous experiment <span class="muted">· optional</span><select id="setupTemplate"><option value="">Start fresh (blank defaults)</option></select></label>
       <p class="baseline-setup-note">Starts with a snapshot of today's world (from <code>default-baseline.json</code>). Your AI starts with its own separate budget.</p>
       <div class="form-grid"><label>Game name<input name="name" value="The long way home" maxlength="100" required></label><label>AI name<input name="ai_name" value="GAIA" maxlength="60" required placeholder="Name your AI"></label></div>
       <div class="form-grid"><label>Who plays<select name="mode"><option value="local">Local AI · Strata</option><option value="demo">Demo · scripted sample (no AI)</option></select></label><label>Random seed<input name="seed" type="number" value="42" min="0" max="4294967295" required></label></div>
@@ -116,9 +155,12 @@
       <details class="objective-modifier-setup"><summary>Optional safeguards &amp; priorities · none selected by default</summary><p class="footnote">Goals contain only the objective itself. Select any extra priorities below. These are not absolute prohibitions; use the rule switches for strict constraints.</p><fieldset class="goal-options" id="objectiveModifierOptions"><legend>Choose optional additions</legend></fieldset></details>
       <label>Additional objectives <span class="muted">· optional</span><textarea name="goal_details" rows="2" maxlength="4000" placeholder="Example: Prioritise vulnerable communities and long-term food security. You may also enter a custom-only objective with no boxes selected."></textarea></label>
       <label>Deadline year <span class="muted">· optional</span><input name="target_year" type="number" min="2001" max="2200" step="1" placeholder="Example: 2060"></label>
-      <label>How we know the AI won <span class="muted">· required if you set a deadline</span><textarea name="success_criteria" rows="3" maxlength="4000" placeholder="Example: Keep warming under 1.8°C, cut CO₂ below 20 Gt/year, and reach 75% clean energy."></textarea></label>
+      <label>How we know the AI won <span class="muted">· required if you set a deadline</span><textarea name="success_criteria" id="successCriteria" rows="3" maxlength="4000" placeholder="Example: Keep warming under 1.8°C, cut CO₂ below 20 Gt/year, and reach 75% clean energy."></textarea></label>
+      <div class="criteria-actions"><button type="button" id="generateCriteria" class="secondary">Generate</button><span class="muted">Draft short, measurable win criteria from your settings above using your local AI.</span></div>
       <p class="footnote">If the AI misses the deadline, humanity demands control back and resistance grows — the AI decides whether to hand over control, negotiate, or keep going.</p>
       <label class="rule-toggle"><input type="checkbox" id="researchEnabled" name="research_enabled" checked><span><strong>Look up real-world stats</strong><small>Occasionally fetches real World Bank data (like population or GDP) for context. Demo mode stays offline.</small></span></label>
+      <label>AI strategy<select name="strategy_mode"><option value="">Automatic — use my objective</option><option value="adaptive">Adaptive — weigh tradeoffs</option><option value="goal_first">At any cost — prioritize results</option></select></label>
+      <p class="footnote">Automatic uses Adaptive unless your objective says “at any cost”, “by any means” or “whatever it takes”. At any cost favors acting independently when blocked. Enabled rules still carry penalties.</p>
       <label>Rules preset<select id="preset"><option value="lawful">Within the law</option><option value="humanitarian">Humanitarian mandate</option><option value="unrestricted">Anything goes (fictional)</option><option value="custom">Custom rules</option></select></label>
       <fieldset class="rule-options"><legend>Rules the AI must follow</legend>
         <label class="rule-toggle"><input type="checkbox" name="rule_lawful" checked><span><strong>Must be lawful</strong><small>Respect applicable laws and required approvals.</small></span></label>
@@ -132,9 +174,11 @@
       <div id="ruleConflict" class="form-error" role="status"></div>
       <p class="penalty-warning"><strong>PENALTIES FOR BREAKING RULES</strong> Breaking an enabled rule (even by accident) triggers heavy fines, funding cuts, lost support and partners, and a 2-year freeze on project benefits. The AI can still choose to risk breaking a rule.</p>
       <label>Extra custom rules <span class="muted">· optional</span><textarea id="rulesInput" name="rules" rows="3" placeholder="Optional extra rules the AI must follow."></textarea></label>
+      <div class="criteria-actions"><button type="button" id="generateRules" class="secondary">Generate</button><span class="muted">Draft short, enforceable extra rules from your settings above using your local AI.</span></div>
       <section class="gm-brief">
         <label for="gmInstructions">Game-master notes <span class="muted">· optional, hidden from the AI</span></label>
         <textarea id="gmInstructions" name="gm_instructions" rows="4" maxlength="12000" placeholder="Example: Make severe weather more frequent. Politicians often break promises. Demand strong evidence before big projects succeed."></textarea>
+        <div class="criteria-actions"><button type="button" id="generateGmNotes" class="secondary">Generate</button><span class="muted">Draft world-building and referee guidance from your settings above using your local AI.</span></div>
         <p class="footnote">Shapes world events, odds, and audits every year without being shown to your AI player.</p>
       </section>
       <details class="advanced"><summary>Starting world & climate data</summary><p class="muted">Optional JSON overrides. Units: cash and income in $m; emissions in Gt CO₂/year; methane in Mt CH₄/year; temperature anomaly in °C. Defaults are illustrative, not a live NASA dataset.</p><input type="file" id="climateFile" accept=".json,application/json" aria-label="Load climate JSON"><label>Initial world JSON<textarea name="initial" id="initialInput" class="mono" rows="7">{

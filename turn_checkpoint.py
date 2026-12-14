@@ -8,6 +8,12 @@ import performance
 
 
 CURRENT = ContextVar("earthbound_turn_checkpoint", default=None)
+_CODE_HASH_CACHE = {}
+_CODE_FILES = (
+    "engine.py", "actor.py", "facts.py", "baseline.py",
+    "prompt_context.py", "newspaper.py", "outcomes.py", "turn_checkpoint.py",
+    "adaptive.py", "performance.py", "readability.py",
+)
 
 
 def digest(value):
@@ -16,13 +22,25 @@ def digest(value):
         separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
-def identity(game, connection):
+def _code_hashes():
     root = Path(__file__).resolve().parent
-    code = {name: hashlib.sha256((root / name).read_bytes()).hexdigest()
-            for name in ("engine.py", "actor.py", "facts.py", "baseline.py",
-                         "prompt_context.py", "newspaper.py", "outcomes.py", "turn_checkpoint.py",
-                         "adaptive.py", "performance.py")}
-    return digest({"game": game, "code": code, "connection": {
+    result = {}
+    for name in _CODE_FILES:
+        path = root / name
+        stat = path.stat()
+        stamp = (stat.st_mtime_ns, stat.st_size)
+        cached = _CODE_HASH_CACHE.get(name)
+        if cached and cached[0] == stamp:
+            result[name] = cached[1]
+        else:
+            file_hash = hashlib.sha256(path.read_bytes()).hexdigest()
+            _CODE_HASH_CACHE[name] = (stamp, file_hash)
+            result[name] = file_hash
+    return result
+
+
+def identity(game, connection):
+    return digest({"game": game, "code": _code_hashes(), "connection": {
         key: connection.get(key) for key in ("url", "model", "gm_model")}})
 
 

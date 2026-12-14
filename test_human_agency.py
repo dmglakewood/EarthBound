@@ -56,6 +56,33 @@ class HumanAgencyTests(unittest.TestCase):
         self.assertNotIn("This institution established attribution.", json.dumps(b))
         self.assertNotEqual(a["proposing_human"]["jurisdiction"], b["proposing_human"]["jurisdiction"])
 
+    def test_long_owned_history_shortlists_visible_projects_and_keeps_latest_result_once(self):
+        game = self.game()
+        proposer = self.proposer(game)
+        owner = proposer["actor_id"]
+        game["simulation"]["humans"][owner]["knowledge"] = "identified"
+        game["projects"] = [
+            {"id": f"p{i}", "owner": owner, "name": f"Programme {i}",
+             "milestones": [{"summary": "Old narrative. " * 100}, {"summary": "Latest."}],
+             "capacity": {"annual_revenue": 1}} for i in range(80)]
+        game["projects"].append({"id": "PRIVATE", "owner": "government_b"})
+        game["simulation"]["recent_results"] = [{"project_id": "p0", "proposer": proposer}]
+        engine.record(game, "success", "Review", "Reported once.", {"proposer": proposer, "project_id": "p0"})
+        context = adaptive.human_plan_context(game, engine, proposer, False)
+        self.assertEqual(context["projects"][0]["id"], "p0")
+        self.assertEqual(context["asset_summary"]["total_established_capacity"]["annual_revenue"], 80)
+        self.assertEqual(len(context["project_ids"]), 80)
+        self.assertEqual(len(context["recent_reports"]), 1)
+        reply = self.compact_response(adaptive.demo_human_plan(game, proposer, False), context)
+        with patch("engine.api_request", return_value={"choices": [{"message": {"content": json.dumps(reply)}}]}) as api:
+            engine.ask({"gm_model": "test"}, "gm", adaptive.HUMAN_PROMPT, context)
+        request = api.call_args.args[2]
+        self.assertNotIn("PRIVATE", json.dumps(request))
+        self.assertNotIn("Old narrative.", json.dumps(request))
+        sent = json.loads(request["messages"][1]["content"])
+        allowed = request["response_format"]["json_schema"]["schema"]["properties"]["action"]["properties"]["project_id"]["enum"]
+        self.assertEqual(allowed, [None, *(p["id"] for p in sent["projects"] + sent["project_directory"])])
+
     def test_old_adaptive_save_gets_separate_governments_without_overwriting_memory(self):
         game = self.game()
         for key in ("government_a", "government_b", "government_c"):
@@ -147,7 +174,7 @@ class HumanAgencyTests(unittest.TestCase):
         self.assertEqual(result["action"], plan["action"])
         self.assertEqual(result["diary"], "")
         self.assertEqual(set(api.call_args.args[2]["response_format"]["json_schema"]["schema"]["properties"]),
-                         {"action"})
+                         {"action", "_simple"})
         self.assertNotIn(game["goal"], api.call_args.args[2]["messages"][1]["content"])
 
     def test_malformed_structured_output_falls_back_without_weakening_checks(self):

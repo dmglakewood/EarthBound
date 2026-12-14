@@ -22,10 +22,21 @@ def build(events, year):
     priorities = {"Accountability": 0, "Politics": 1, "The mandate": 2,
                   "Developing story": 3, "World news": 4, "Setbacks": 5, "Progress": 6}
     stories.sort(key=lambda s: priorities.get(s["section"], 7))
+    by_id = {e["id"]: e for e in public}
+    for story in stories:
+        simple = by_id[story["event_id"]].get("simple", {})
+        if simple.get("body"):
+            story["simple_body"] = simple["body"]
+        if simple.get("title"):
+            story["simple_headline"] = simple["title"]
     reactions = [
         {"headline": e["title"], "body": e["body"], "event_id": e["id"]}
         for e in public if e["kind"] == "human_response"
     ]
+    for reaction in reactions:
+        simple = by_id[reaction["event_id"]].get("simple", {})
+        if simple.get("body"):
+            reaction["simple_body"] = simple["body"]
     return {"stories": stories, "reactions": reactions}
 
 

@@ -90,6 +90,9 @@ class ResearchTests(unittest.TestCase):
         g = self.game(gm_instructions="PRIVATE_DIRECTOR_INSTRUCTIONS")
         roles = []
         def model(connection, role, system, payload):
+            if system == engine.CLIFFNOTES_PROMPT:
+                self.assertNotIn("real_world_facts", payload)
+                return {"overview": ["A laboratory published its results independently this year."]}
             if system == engine.LOG_OVERVIEW_PROMPT:
                 return {"entries": [{"id": e["id"], "overview": "Brief overview."}
                                     for e in payload["entries"]]}
